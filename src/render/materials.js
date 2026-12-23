@@ -38,7 +38,7 @@ if (!SKIN_LIGHT.includes('directDiffuse += skinIrradiance')) throw new Error('th
 
 // Φωτογραφικό δέρμα (tools/build_skin.py). u: κοινά για κεφάλι και σώμα: uSweat, uRed (κοκκίνισμα από χτυπήματα), uHitL, uHitR (μάγουλα), uBody.
 export function realSkin(geo, map, relief, u, params = {}) {
-  const m = new THREE.MeshPhysicalMaterial({ map, roughness: .5, specularIntensity: .62, ior: 1.42, ...params }), uv = { uScale: { value: sizeOf(geo, params.userData?.metres ?? .3) }, tRelief: { value: relief }, ...u };
+  const m = new THREE.MeshPhysicalMaterial({ map, roughness: .5, specularIntensity: .62, ior: 1.42, ...params }), uv = { uScale: { value: geo ? sizeOf(geo, params.userData?.metres ?? .3) : 1 }, tRelief: { value: relief }, ...u };
   m.userData.u = uv;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uv);
@@ -77,6 +77,17 @@ export function cloth(geo, base, trim) {
     vec3 trim = vec3(${c.r.toFixed(3)},${c.g.toFixed(3)},${c.b.toFixed(3)});
     float weave = vn(p*1100.), rib = .5 + .5*sin(p.y*900.); col = mix(col, trim, smoothstep(.45,.55,k.r)); col *= .86 + .22*fbm(p*18.); col *= mix(1., .72 + .3*rib, k.g);
     rough = mix(.40 + .10*weave, .8, k.g); bump = weave*.00008 + rib*k.g*.0009 + fbm(p*vec3(34.,9.,34.))*.0045*(1.-k.g);`, {}, sizeOf(geo, 0.42));
+}
+// Το γάντι: δέρμα με κόκκο, ρέλια, διπλές βελονιές, λουρί, επίδεσμος στον καρπό. Οι περιοχές έρχονται από το tools/build_glove.py.
+export function gloveLeather(geo, { base, cuff, pipe, strap, wear = .6 }) {
+  const v = (h) => { const c = new THREE.Color(h); return `vec3(${c.r.toFixed(4)},${c.g.toFixed(4)},${c.b.toFixed(4)})`; };
+  return painted({ color: base, roughness: .42, clearcoat: .22, clearcoatRoughness: .42, specularIntensity: .8 }, /* glsl */`
+    float y = -p.z, bend = max(y-.088,0.), sA = p.y + 3.1*bend*bend + .020 - .10*max(.09-y,0.), sB = y-.047, sD = p.x-.002+.10*(y-.12);
+    vec2 cell = vec2(vn(p*620.), vn(p*1250.)); float grain = cell.x*.62 + cell.y*.38, fold = fbm(p*vec3(70.,42.,70.)), old = smoothstep(.46,.74,fbm(p*26.+3.)), hitArea = smoothstep(.13,.19,y)*smoothstep(-.03,.02,p.y+.6*bend);
+    bool strapOn = k.g > .25 && k.g < .75, wrapOn = k.g > .75; vec3 leatherC = mix(col, ${v(cuff)}, k.r); leatherC *= .80 + .34*fbm(p*17.); leatherC = mix(leatherC, leatherC*1.35 + .025, old*${wear.toFixed(2)}*.55); leatherC = mix(leatherC, leatherC*.62, hitArea*${wear.toFixed(2)}*smoothstep(.4,.7,fbm(p*48.)));
+    col = mix(leatherC, ${v(pipe)}*(.8+.3*grain), smoothstep(.35,.65,k.a)); if (strapOn) col = ${v(strap)}*(.82+.25*grain); if (wrapOn) col = vec3(.62,.58,.50)*(.78+.3*vn(vec3(p.x*40.,p.y*40.,p.z*900.)));
+    float arc = atan(p.y, p.x)*.055 + y, a1 = min(y > .056 && (p.x < .028 || y > .168) ? abs(abs(sA)-.0062) : 9., abs(abs(sB)-.0060)); a1 = p.y > .0 && y > .052 && y < .150 ? min(a1, abs(abs(sD)-.0050)) : a1; float line = smoothstep(.00075,.00035,a1) * smoothstep(.30,.42,abs(fract((abs(sB) < .008 ? atan(p.y,p.x)*.05 : arc)*230.)-.5)*-1.+.78) * (1.-smoothstep(.2,.5,k.a)) * (strapOn||wrapOn ? 0. : 1.); float ed = strapOn ? smoothstep(.0009,.0004,min(abs(y+.0245),abs(y+.0615))) * step(.35,fract(atan(p.y,p.x)*14.)) : 0.;
+    col = mix(col, vec3(.70,.63,.50), max(line,ed)*.85); col *= k.b; rough = strapOn ? .62 : wrapOn ? .95 : .34 + .20*grain + .18*old; bump = wrapOn ? vn(vec3(p.x*60.,p.y*60.,p.z*1100.))*.0006 : grain*.00026 + smoothstep(.52,.72,fold)*-.00055 + max(line,ed)*.00055;`, {}, 1);
 }
 // Παπούτσια: δέρμα με κορδόνια (G) και άσπρη σόλα (R).
 export function leather(geo, base, cuff, wear = 0.5) {

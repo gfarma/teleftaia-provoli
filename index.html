@@ -29,7 +29,7 @@
 
 <section id="setup" class="screen">
   <div class="mirror"><video id="cam" playsinline muted></video><canvas id="bones"></canvas></div>
-  <h2 id="stepTitle"></h2><p id="stepText"></p><div id="pips"></div>
+  <h2 id="stepTitle"></h2><p id="stepText"></p><div id="pips"></div><p id="heard" class="small" role="status"></p>
   <button id="skip" class="plain">Πήγαινε κατευθείαν στον αγώνα</button>
 </section>
 
@@ -47,6 +47,7 @@
 
 <div id="hud">
   <div id="reel"><b id="clock"></b><span id="reelName"></span></div>
+  <p id="called" aria-hidden="true"></p>
   <p id="sub" role="status"></p>
   <div id="defend"><button data-hold="left">Αριστερά</button><button data-hold="duck">Σκύψε</button><button data-hold="guard">Γάντια</button><button data-hold="right">Δεξιά</button></div>
 </div>

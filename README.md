@@ -19,6 +19,8 @@ npm test
 | Εργαλείο | Τι κάνει |
 |---|---|
 | `node test/score.mjs` | Πόσες κινήσεις αναγνωρίζει σε κάθε σενάριο, και ποιες χάνει |
+| `node test/real.mjs test/data/real-g.json` | Το ίδιο με γροθιές αληθινών πυγμάχων, ανά είδος |
+| `python tools/build_moves.py <bvh> --train`, `node tools/sim-real.mjs`, `node tools/dump_kind.mjs`, `python tools/train_kind.py` | Με αυτή τη σειρά: ξαναεκπαιδεύουν την αναγνώριση |
 | `node tools/sim.mjs` | Ξαναφτιάχνει τα δεδομένα των δοκιμών |
 | `node tools/live.mjs` | Ολόκληρο το παιχνίδι με ψεύτικη κάμερα |
 | `node tools/shots.mjs <φάκελος>` | Φωτογραφίες από το παιχνίδι |

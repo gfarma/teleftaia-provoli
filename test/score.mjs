@@ -25,7 +25,7 @@ export function score(d, tune) {
     if (i < 0) { r.missed.push(`${l.kind} ${l.side} ${l.zone} @${l.t}`); continue; }
     const h = hits[i]; h.used = true; r.found++; r.lag.push(h.t - l.t);
     const u = h.punch; if (h.side === l.side) r.side++; if (u.kind === l.kind) r.kind++; if (u.zone === l.zone) r.zone++;
-    if (h.side !== l.side || u.kind !== l.kind || u.zone !== l.zone) r.wrong.push(`${l.kind} ${l.side} ${l.zone} → ${u.kind} ${h.side} ${u.zone} top ${u.top.toFixed(2)} out ${u.out.toFixed(2)} dip ${u.dip.toFixed(2)}`);
+    if (h.side !== l.side || u.kind !== l.kind || u.zone !== l.zone) r.wrong.push(`${l.kind} ${l.side} ${l.zone} → ${u.kind} ${h.side} ${u.zone} top ${u.top.toFixed(2)}`);
   }
   for (const h of hits) if (!h.used) { const during = d.labels.filter((l) => l.t <= h.t).at(-1); r.extra.push(`${h.punch.kind} ${h.side} @${h.t | 0} (${during?.kind ?? '-'} +${(h.t - (during?.t ?? 0)) | 0})`); }
   r.lag.sort((a, b) => a - b); r.medianLag = r.lag[r.lag.length >> 1];

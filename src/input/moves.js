@@ -3,6 +3,8 @@
 // Σύστημα: μονάδα είναι το πλάτος των ώμων (SW), αρχή το μέσο των ώμων, x θετικό προς το ΑΡΙΣΤΕΡΟ του παίκτη, y προς τα πάνω,
 // f = πόσο μπροστά από τον ώμο είναι το χέρι.
 import { MOVES as T } from '../tuning.js';
+import { look, classify, soft, KINDS, WORLD } from './kind.js';
+import NET from './kind-net.js';
 
 const NOSE = 0, S = { L: 11, R: 12 }, E = { L: 13, R: 14 }, W = { L: 15, R: 16 }, IDX = { L: 19, R: 20 }, HIP = [23, 24];
 const mix = (a, b, k) => a + (b - a) * k;
@@ -18,7 +20,7 @@ export class Moves {
     this.ready = false; this.hands = { L: newHand(), R: newHand() };
     this.head = { x: 0, y: 0, vx: 0, vy: 0 }; this.slip = 0; this.duck = false; this.guard = 0; this.tracked = false;
     this.headTop = 1.15; // πόσο ψηλά φτάνουν οι γροθιές του στο κεφάλι. Εξαρτάται από το ύψος της κάμερας, οπότε το μαθαίνει.
-    this.id = 0; this.learning = false; // στην πρόβα, πριν μάθει πού είναι η κάμερα
+    this.id = 0; this.body = []; this.net ??= NET; this.learning = false; // στην πρόβα, πριν μάθει πού είναι η κάμερα
   }
 
   // p: Float32Array 33×7 (x, y, z, ορατότητα, και θέση σε μέτρα). t σε δευτερόλεπτα. Επιστρέφει τα νέα γεγονότα.
@@ -55,12 +57,13 @@ export class Moves {
       for (const [q, v] of [['x', nose.x], ['y', nose.y]]) this.base[q] = mix(this.base[q], v, smooth(dt, tau));
     }
 
+    this.body.push({ t, x: this.head.x, y: this.head.y, turn: (R.Z - L.Z) / WORLD }); while (this.body[0].t < t - .5) this.body.shift(); // κεφάλι και στρίψιμο των ώμων
     for (const s of 'LR') this.#measure(s, at, c, sw, dt, t);
     for (const s of 'LR') this.#judge(s, dt, t, ev);
 
     // Άμυνα
     const H = this.hands, g = this.T.guard;
-    const up = (h) => h.seen < 0.3 && h.y > -g.below + 0.55 && Math.abs(h.x) < g.wide && !h.punch;
+    const up = (h) => h.seen < 0.3 && h.y > -g.below + 0.55 && Math.abs(h.x) < g.wide && !(h.punch && this.t - h.punch.t < 0.25);
     this.guard = Math.min(1, Math.max(0, this.guard + ((up(H.L) && up(H.R)) || (up(H.L) && H.R.punch) || (up(H.R) && H.L.punch) ? dt : -dt) / g.on));
     if (this.ready) {
       const { on, off } = this.T.slip, x = this.head.x + this.head.vx * this.T.lead;
@@ -83,57 +86,47 @@ export class Moves {
     h.seen = 0;
     const px = h.x, py = h.y, pf = h.f, k = this.T.smoothing;
     h.x = x; h.y = y; h.f = mix(h.f, f, k);
-    h.vx = (x - px) / dt; h.vy = (y - py) / dt; h.vf = (h.f - pf) / dt; h.elbow = el;
+    h.vx = (x - px) / dt; h.vy = (y - py) / dt; h.vf = (h.f - pf) / dt; h.elbow = el; h.ex = mix(h.ex ?? (e.x - c.x) / sw * m, (e.x - c.x) / sw * m, .5); h.ey = mix(h.ey ?? el, el, .5);
     h.speed = Math.hypot(h.vx, h.vy, h.vf * 0.6);
-    h.hist.push({ t, x, y, f: h.f, el }); while (h.hist[0].t < t - 0.45) h.hist.shift();
+    const w3 = [(w.X - sh.X) * m, sh.Y - w.Y, sh.Z - w.Z].map((v) => v / WORLD), e3 = [(e.X - sh.X) * m, sh.Y - e.Y, sh.Z - e.Z].map((v) => v / WORLD); // καρπός και αγκώνας από τον ώμο: έξω, πάνω, μπροστά
+    h.hist.push({ t, x, y, f: h.f, el, ex: (e.x - c.x) / sw * m, ey: el, w0: w3[0], w1: w3[1], w2: w3[2], e0: e3[0], e1: e3[1], e2: e3[2] }); while (h.hist[0].t < t - 0.45) h.hist.shift();
   }
 
+  // Κάθε καρέ ρωτά το δίκτυο για κάθε χέρι: ρίχνει τώρα γροθιά, και ποια;
   #judge(s, dt, t, ev) {
-    const P = this.T.punch, h = this.hands[s], { x, y } = h; if (!h.fresh) return;
-    if (h.punch) this.#follow(s, h, t);
-    if (!h.armed) {
-      const back = Math.hypot(x - h.home.x, y - h.home.y) < 0.35;
-      if (t - h.last > P.cooldown && (h.speed < P.settle || back)) { h.armed = true; h.punch = null; h.home = { x, y, f: h.f }; }
-      return;
-    }
-    if (h.speed < P.settle) { const q = smooth(dt, 0.12); for (const a of ['x', 'y', 'f']) h.home[a] = mix(h.home[a], h[a], q); return; }
-
-    // Πόσο έφυγε μέσα στο παράθυρο, και προς τα πού.
-    const from = h.hist.find((o) => o.t >= t - P.window) ?? h.hist[0];
-    const dx = x - from.x, dy = y - from.y, df = h.f - from.f, d = Math.hypot(dx, dy, Math.max(0, df) * 0.6);
-    // Στο τέντωμα το βάθος γίνεται αναξιόπιστο, οπότε σε πολύ γρήγορη κίνηση αρκεί να μην είναι πίσω.
-    const forward = h.f > (h.speed > 16 ? -0.05 : 0.32), inward = dx < 0.12, rising = dy > 0.12, down = dy < -0.18;
-    const aimed = x < 0.95 && x > -0.48 && y > -0.55;         // καταλήγει μπροστά στο σώμα, όχι στο πλάι ή στο γόνατο
-    const good = forward && aimed && (this.learning || y < this.headTop + 0.75) && inward && (rising || dx < -0.14 || df > 0.25) && !(down && dx > -0.25);
-    // Όταν σκύβεις, γέρνεις ή σηκώνεις τα χέρια, κινούνται όλα μαζί. Στη γροθιά ένα χέρι φεύγει μόνο του.
-    const o = this.hands[s === 'L' ? 'R' : 'L'], os = Math.hypot(o.vx, o.vy);
-    const both = o.vx * h.vx + o.vy * h.vy > 0.6 * os * Math.hypot(h.vx, h.vy) && os > P.together * h.speed && os > 1.5;
-    // Στο σταυρωτό στρίβει και το κεφάλι λίγο. Μόνο το αληθινό γέρσιμο, που είναι πολύ πιο γρήγορο, ανεβάζει τον πήχη.
-    const need = P.speed + Math.max(0, this.headFast - P.freeHead) * P.taxSide + Math.max(0, Math.abs(this.head.vy) - 1.5) * P.taxDown + (h.home.y < -0.5 ? P.fromLow : 0);
-    // Με χαμηλή κάμερα η γροθιά ανεβαίνει ψηλά και γρήγορα στην εικόνα, με κάμερα στα μάτια σχεδόν δεν κουνιέται.
-    const rise = dy > Math.abs(dx) * 1.5 ? P.rising * Math.min(1, Math.max(0.38, this.learning ? 0 : this.headTop / 1.5)) : 0;
-    if (this.ready && good && !both && d > P.reach / this.sense && h.speed > Math.max(need, rise) / this.sense) {
-      h.armed = false; h.last = t;
-      h.punch = { id: ++this.id, side: s, t, peak: h.speed, top: y, home: { ...h.home }, out: Math.max(...h.hist.map((o) => o.x)) - h.home.x, dip: h.home.y - Math.min(...h.hist.map((o) => o.y)), low: Math.min(...h.hist.map((o) => o.y)), el: h.elbow, kind: null, zone: 'head', power: 0 };
-      this.#follow(s, h, t); ev.push({ type: 'punch', side: s, t, punch: h.punch });
-    }
+    const P = this.T.punch, h = this.hands[s], o = this.hands[s === 'L' ? 'R' : 'L']; if (!h.fresh) return;
+    if (h.speed < P.settle) { const q = smooth(dt, 0.12); for (const a of ['x', 'y', 'f']) h.home[a] = mix(h.home[a], h[a], q); }
+    if (h.hist.length < 4 || t - h.hist[0].t < 0.12) return;
+    const r = classify(look(h, o, this.body, s), this.net), p = soft(r.logits), now = 1 - p[3], hit = P.calm * (h.hit ?? 0) + (1 - P.calm) * now; h.hit = hit; h.p = p; h.seenAs = r; // ένα μόνο σίγουρο καρέ δεν αρκεί
+    if (h.punch) { this.#follow(s, h, t, ev); if (t - h.punch.t > P.decide) h.punch = null; }
+    if (!h.armed) { if (t - h.last > P.cooldown && (hit < P.rearm || t - h.last > 0.5)) h.armed = true; return; }
+    const on = Math.min(0.9, Math.max(0.25, P.on - (this.sense - 1) * 0.55));
+    if (!this.ready || hit < on || h.speed < P.speed) return;
+    h.armed = false; h.last = t; h.punch = { id: ++this.id, side: s, t, peak: h.speed, top: h.y, home: { ...h.home }, votes: [0, 0, 0], seen: [], kind: null, family: null, zone: 'head', power: 0 };
+    this.#follow(s, h, t, ev); ev.push({ type: 'punch', side: s, t, punch: h.punch });
   }
 
-  // Το είδος ξεκαθαρίζει στα επόμενα δύο με τρία καρέ, όσο το γάντι ταξιδεύει ήδη στην οθόνη.
-  #follow(s, h, t) {
-    const u = h.punch; if (t - u.t > 0.13) return;
-    u.peak = Math.max(u.peak, h.speed); u.top = Math.max(u.top, h.y); u.el = Math.max(u.el, h.elbow);
-    if (u.dip > 0.38 && u.top - u.low > 0.55 && u.top > u.home.y + 0.1) u.kind = 'upper';
-    else if (u.out > 0.30) u.kind = 'hook';
-    else u.kind = s === 'L' ? 'jab' : 'cross';
-    u.zone = (u.kind === 'upper' ? u.top + 0.25 : u.top) < this.bodyLine ? 'body' : 'head';
-    u.power = Math.min(1, Math.max(0.15, (u.peak - this.T.punch.speed) / (this.T.punch.strong - this.T.punch.speed)));
+  // Το είδος ξεκαθαρίζει στα επόμενα καρέ, όσο το γάντι ταξιδεύει ήδη στην οθόνη. Τα νεότερα καρέ μετρούν περισσότερο.
+  #follow(s, h, t, ev) {
+    const u = h.punch, P = this.T.punch; if (t - u.t > P.decide) return; const first = u.kind === null;
+    u.peak = Math.max(u.peak, h.speed); u.top = Math.max(u.top, h.y); const w = 1 + (t - u.t) * 14, m = Math.max(...h.seenAs.logits.slice(0, 3)); for (let k = 0; k < 3; k++) u.votes[k] += (h.seenAs.logits[k] - m) * w; u.seen.push(h.seenAs.hidden);
+    const f = KINDS[u.votes.indexOf(Math.max(...u.votes))], was = u.kind; u.family = f; u.kind = f === 'straight' ? (s === 'L' ? 'jab' : 'cross') : f;
+    const under = this.headTop - u.top; // πόσο πιο χαμηλά από τις γροθιές σου στο κεφάλι
+    u.zone = under > P.bodyBelow && (f === 'straight' || (under > P.bodyBelow + 0.4 && this.head.y < -0.15)) ? 'body' : 'head'; // κροσέ και άπερκατ στο σώμα θέλουν και λύγισμα στα γόνατα
+    u.power = Math.min(1, Math.max(0.15, (u.peak - P.weak) / (P.strong - P.weak)));
+    if (!first && was !== u.kind) ev.push({ type: 'kind', side: s, t, punch: u });
+  }
+
+  // Μαθαίνει το στυλ σου: στην πρόβα ξέρει τι σου ζήτησε να ρίξεις, και μετακινεί λίγο το τελευταίο στρώμα του δικτύου.
+  personalise(samples) { // [{ family, seen: [κρυφά στρώματα] }]
+    const base = NET.layers.at(-1), W0 = base.w, n = base.w.length / 4, w = Float32Array.from(W0), b = Float32Array.from(base.b), set = samples.flatMap((s) => s.seen.map((x) => [x, KINDS.indexOf(s.family)])).filter(([x, k]) => x && k >= 0 && k < 3); if (!set.length) return 0;
+    for (let it = 0; it < 80; it++) for (const [x, k] of set) { const z = [0, 1, 2].map((c) => { let v = b[c]; for (let i = 0; i < n; i++) v += w[c * n + i] * x[i]; return v; }), p = soft(z); for (let c = 0; c < 3; c++) { const g = (p[c] - (c === k ? 1 : 0)) * 0.02; b[c] -= g; for (let i = 0; i < n; i++) w[c * n + i] -= g * x[i] * 0.3 + (w[c * n + i] - W0[c * n + i]) * 0.004; } }
+    this.net = { ...NET, layers: [...NET.layers.slice(0, -1), { w, b }] }; return set.length;
   }
 
   // Στην πρόβα χτυπάς πρώτα στο κεφάλι. Από εκεί μαθαίνει πού βρίσκεται η κάμερα.
   learnHead(tops) { if (tops.length) this.headTop = Math.max(...tops); }
-  get bodyLine() { return this.headTop * 0.77 - this.T.punch.bodyBelow; } // μετρημένο σε τρία ύψη κάμερας
 
   // Πού θα είναι το χέρι όταν φανεί στην οθόνη.
-  handAt(s, ahead = this.T.lead) { const h = this.hands[s], q = Math.min(ahead, 0.09); return { x: h.x + h.vx * q * 0.6, y: h.y + h.vy * q * 0.6, f: h.f + h.vf * q * 0.5, ok: h.seen < 0.35 && !!h.home }; }
+  handAt(s, ahead = this.T.lead) { const h = this.hands[s], q = Math.min(ahead, 0.09); return { x: h.x + h.vx * q * 0.6, y: h.y + h.vy * q * 0.6, f: h.f + h.vf * q * 0.5, ex: h.ex ?? 0, ey: h.ey ?? 0, ok: h.seen < 0.35 && !!h.home }; }
 }
