@@ -9,5 +9,5 @@ export function dress(model, glove, library, map, relief) {
     if (!o.isMesh) return; const g = o.geometry, n = o.material.name; o.name = n;
     o.material = n === 'Head' ? realSkin(g, map, relief, u, { color: 0xe2d3c8, userData: { metres: .30 } }) : n === 'Skin' ? realSkin(g, map, relief, u, { color: 0xcfb9a9, userData: { metres: 1.2 } }) : n === 'Eyes' ? (eye = eyes()) : n === 'Shorts' ? cloth(g, 0x101c2a, 0xa8977a) : n === 'Boots' ? leather(g, 0x15130f, 0xcfc6b0, .3) : n === 'Teeth' ? mouthguard() : hairs();
   });
-  const boxer = new Boxer(model, glove, library); boxer.face = new Face(model, eye, u); boxer.look = u; boxer.root.scale.setScalar(1.12); return boxer;
+  const boxer = new Boxer(model, glove, library); model.traverse((o) => { if (['Lashes', 'Teeth', 'Eyes'].includes(o.name)) o.castShadow = false; }); boxer.face = new Face(model, eye, u); boxer.look = u; boxer.root.scale.setScalar(1.12); return boxer;
 }

@@ -3,9 +3,10 @@ import * as THREE from 'three';
 import { FIGHT, QUALITY } from './tuning.js';
 import { BASE, fetchBytes, parseModel, parseTexture } from './render/load.js';
 import { dress, FILES } from './render/stathis.js';
+import { Replay } from './render/replay.js';
 import { Library } from './render/motion.js';
 import { Hands } from './render/hands.js';
-import { buildCinema, envMap } from './render/cinema.js';
+import { buildCinema, envMap, FILES as PLACE } from './render/cinema.js';
 import { Picture } from './render/picture.js';
 import { realSkin, leather } from './render/materials.js';
 import { Moves } from './input/moves.js';
@@ -22,7 +23,6 @@ const phone = matchMedia('(pointer: coarse)').matches, screen_ = (n) => { docume
 const renderer = new THREE.WebGLRenderer({ canvas: $('stage'), antialias: false, powerPreference: 'high-performance', stencil: false });
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.NoToneMapping; renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(58, 1, .04, 60); cam.rotation.order = 'YXZ'; scene.add(cam);
-scene.environment = envMap(renderer); scene.environmentIntensity = .55;
 const cinema = buildCinema(scene), picture = new Picture(renderer), sound = new Sound();
 const EYE = new THREE.Vector3(0, 1.60, 1.32);
 
@@ -31,7 +31,7 @@ function resize() {
   const q = QUALITY.steps[level], w = innerWidth, h = innerHeight, d = Math.min(devicePixelRatio, q.dpr);
   renderer.setPixelRatio(d); renderer.setSize(w, h, false); picture.size(Math.round(w * d), Math.round(h * d), level < 4 ? 4 : 0);
   cam.aspect = w / h; cam.fov = w > h ? 50 : 68; cam.updateProjectionMatrix();
-  cinema.dust.geometry.setDrawRange(0, q.dust); for (const l of [cinema.beam, cinema.key]) { const s = l === cinema.key ? q.shadow / 2 : q.shadow; if (l.shadow.mapSize.x !== s) { l.shadow.mapSize.set(s, s); l.shadow.map?.dispose(); l.shadow.map = null; } }
+  cinema.lighten(level); cinema.dust.geometry.setDrawRange(0, q.dust); for (const l of [cinema.beam, cinema.key]) { const s = l === cinema.key ? q.shadow / 2 : q.shadow; if (l.shadow.mapSize.x !== s) { l.shadow.mapSize.set(s, s); l.shadow.map?.dispose(); l.shadow.map = null; } }
 }
 addEventListener('resize', resize); resize();
 let cap = QUALITY.most, heavyFor = 0, triedCpu = false;
@@ -49,15 +49,16 @@ function watchSpeed(dt) {
 }
 
 // ---------- Κατέβασμα ----------
-let boxer, hands; const tracker = new Tracker(), moves = new Moves();
+let boxer, hands, replay; const tracker = new Tracker(), moves = new Moves();
 const TOTAL = { core: __CORE_BYTES__, track: __TRACK_BYTES__ }, got = { core: 0, track: 0 };
 const showLoad = () => { const p = clamp((got.core + got.track) / (TOTAL.core + TOTAL.track)); $('withCam').querySelector('i').style.setProperty('--left', 1 - p); $('loadText').textContent = p < 1 ? `Φορτώνει: ${Math.floor(p * 100)}%` : ''; };
 const count = (k) => (n) => { got[k] += n; showLoad(); };
 async function loadCore() {
-  const [[body, glove, moves_, skinImg, reliefImg]] = await Promise.all([Promise.all(FILES.map((f) => fetchBytes(f, count('core')))), sound.load(count('core')), document.fonts.load('800 40px "Sofia Sans Extra Condensed"', 'Τελ')]);
+  const [[body, glove, moves_, skinImg, reliefImg], place] = await Promise.all([Promise.all(FILES.map((f) => fetchBytes(f, count('core')))), Promise.all(PLACE.map(async (f) => { const b = await fetchBytes(f, count('core')); return [f.replace(/^cinema\/|\.\w+$/g, ''), f.endsWith('.glb') ? await parseModel(b) : await parseTexture(b, f.includes('-color'))]; })), sound.load(count('core')), document.fonts.load('800 40px "Sofia Sans Extra Condensed"', 'Τελ')]);
   const [model, g, map, relief] = await Promise.all([parseModel(body), parseModel(glove), parseTexture(skinImg, true), parseTexture(reliefImg, false)]); let mesh; g.traverse((o) => { if (o.isMesh) mesh = o; });
   mesh.material = leather(mesh.geometry, 0x5e140f, 0x120d0a, .7); const library = new Library(JSON.parse(new TextDecoder().decode(moves_))); boxer = dress(model, mesh, library, map, relief); scene.add(boxer.root);
-  const mine = leather(mesh.geometry, 0xb09a72, 0x3a2416, 1); hands = new Hands(cam, mesh, mine, map, relief, library); renderer.compile(scene, cam);
+  const mine = leather(mesh.geometry, 0xb09a72, 0x3a2416, 1); hands = new Hands(cam, mesh, mine, map, relief, library); cinema.furnish(Object.fromEntries(place)); cinema.lighten(level); scene.environment = envMap(renderer, scene, [boxer.root, cam]); scene.environmentIntensity = .75;
+  cinema.film.beamMap = (t) => { cinema.beam.map = t ?? cinema.film.texture; }; replay = new Replay(renderer, scene, boxer, hands, cinema.film); renderer.compile(scene, cam);
   $('noCam').disabled = false;
 }
 let trackReady;
@@ -131,17 +132,17 @@ $('noCam').onclick = () => { sound.start(); input = phone ? 'touch' : 'keys'; do
 $('ready').onclick = () => { keepAwake(); startFight(); };
 $('skip').onclick = () => { if (tops.length) moves.learnHead(tops); moves.learning = false; startFight(); };
 $('again').onclick = () => startFight();
-$('home').onclick = () => { if (tracker.running) tracker.close(); fight = null; mode = 'menu'; manual.active = false; cinema.film.show('blank'); resetBoxer(); screen_('menu'); };
+$('home').onclick = () => { if (tracker.running) tracker.close(); fight = null; mode = 'menu'; manual.active = false; cinema.film.show('blank'); replay.reset(); resetBoxer(); screen_('menu'); };
 function resetBoxer() { boxer.relax(); boxer.low = 0; for (const k of ['uHitL', 'uHitR', 'uBody']) boxer.look[k].value = 0; boxer.fatigue = 0; boxer.sway = 1; for (const k in boxer.s) { const s = boxer.s[k]; s.to = s.x = s.v = 0; } }
-function startFight() { step = null; resetBoxer(); fight = new Fight(); mode = 'fight'; manual.active = input !== 'cam'; daze = burn = 0; screen_('fight'); fight.begin(); }
+function startFight() { replay.reset(); step = null; resetBoxer(); fight = new Fight(); mode = 'fight'; manual.active = input !== 'cam'; daze = burn = 0; screen_('fight'); fight.begin(); }
 
 function onEvent(e) {
   const f = fight;
   if (e.type === 'phase') {
     $('reelName').textContent = REEL[e.round] ?? '';
-    if (e.name === 'countdown') { cinema.film.show('leader', '3'); say(SAY.begin[e.round], 3); boxer.s.cover.to = 0; }
+    if (e.name === 'countdown') { replay.stop(); cinema.film.show('leader', '3'); say(SAY.begin[e.round], 3); boxer.s.cover.to = 0; }
     if (e.name === 'round') { cinema.film.show('blank'); sound.bell(1); }
-    if (e.name === 'rest') { cinema.film.show('card', 'ΔΙΑΛΕΙΜΜΑ'); sound.bell(2); say(SAY.rest, 4); }
+    if (e.name === 'rest') { cinema.film.show('card', 'ΔΙΑΛΕΙΜΜΑ'); setTimeout(() => fight?.phase === 'rest' && replay.play(), 2600); sound.bell(2); say(SAY.rest, 4); }
     if (e.name === 'over') finish();
   } else if (e.type === 'throw') { const s = e.strike, b = boxer.throw(s.kind, s.side, s.zone, 1, s.T); b.aim = { x: cam.position.x / 1.12, y: cam.position.y / 1.12, z: cam.position.z / 1.12 }; }
   else if (e.type === 'interrupt') boxer.relax(.22);
@@ -150,7 +151,7 @@ function onEvent(e) {
     const { u, x, power } = e;
     if (e.result === 'miss') { boxer.evade(u.side === 'L' ? 1 : -1); remark('miss', 1.3); return; }
     const blocked = e.result === 'blocked'; hands.impact(u.side, blocked); boxer.hit({ kind: u.kind, zone: u.zone, x, power, blocked }); boxer.face.hit(power, u.zone, u.side, blocked); if (blocked) boxer.s.cover.v += 14;
-    sound.play(blocked ? 'block' : u.zone, .45 + power * .75, u.side === 'L' ? -.15 : .15, blocked ? 1 : 1.08 - power * .16); if (!blocked && power > .3) { stop = .03 + power * .045; kick.z -= .02 * power; }
+    sound.play(blocked ? 'block' : u.zone, .45 + power * .75, u.side === 'L' ? -.15 : .15, blocked ? 1 : 1.08 - power * .16); if (!blocked) replay.mark(e.dmg, u.side); if (!blocked && power > .3) { stop = .03 + power * .045; kick.z -= .02 * power; }
     if (blocked) remark('blocked', 1.3); else if (e.open) remark('open'); else if (u.zone === 'body') remark('body'); else if (power > .6) remark('strong');
   } else if (e.type === 'hit') {
     const s = e.s, d = s.side === 'L' ? 1 : -1; // το αριστερό του χέρι έρχεται από τα δεξιά σου
@@ -163,7 +164,7 @@ function onEvent(e) {
   else if (e.type === 'up') { cinema.film.show('blank'); if (e.who === 'rival') { if (boxer.motion.clip.type === 'fall') boxer.rise(); say(SAY.rivalUp); } else say(SAY.playerUp); }
 }
 function finish() {
-  const f = fight, win = f.winner === 'player', [a, b] = VERDICT[(win ? 'win' : 'lose') + (f.ko ? 'Ko' : '')]; sound.bell(3); cinema.film.show('card', 'ΤΕΛΟΣ'); manual.active = false; mode = 'over';  
+  const f = fight, win = f.winner === 'player', [a, b] = VERDICT[(win ? 'win' : 'lose') + (f.ko ? 'Ko' : '')]; sound.bell(3); cinema.film.show('card', 'ΤΕΛΟΣ'); setTimeout(() => mode === 'over' && replay.play(), 3200); manual.active = false; mode = 'over';  
   $('verdict').textContent = a; $('verdictText').textContent = b; const pct = f.p.thrown ? Math.round(100 * f.p.landed / f.p.thrown) : 0;
   $('credits').innerHTML = [`Γροθιές που βρήκαν: <b>${f.p.landed} από ${f.p.thrown}</b> (${pct}%)`, `Αποφυγές: <b>${f.p.dodged}</b>, στα γάντια: <b>${f.p.blocked}</b>`, f.best ? `Η καλύτερη: <b>${punchName(f.best)}</b>` : ''].filter(Boolean).map((x) => `<li>${x}</li>`).join('');
   setTimeout(() => mode === 'over' && screen_('over'), 1800);
@@ -203,7 +204,7 @@ function tick(real) {
   cinema.flicker = daze * .5; cinema.update(dt); sound.daze(clamp(daze * .8 + (down ? .5 : 0)));
   const u = picture.m.uniforms; u.burn.value = burn; u.flash.value = flash; u.daze.value = clamp(daze); draw(real);
 }
-const draw = (dt = 0) => { window.__game?.camHook?.(); picture.render(scene, cam, dt); };
+const draw = (dt = 0) => { if (fight?.phase === 'round' && replay) replay.record(); replay?.draw(dt); window.__game?.camHook?.(); picture.render(scene, cam, dt); };
 requestAnimationFrame(frame);
 
 // ---------- Ρυθμίσεις ----------
@@ -219,4 +220,4 @@ setInterval(() => {
 $('save').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ aspect: tracker.aspect, headTop: moves.headTop, frames: log })], { type: 'application/json' })); a.download = 'kiniseis.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
 
 // Για τις δοκιμές (tools/)
-window.__game = { draw, THREE, scene, cam, cinema, moves, tracker, tick, renderer, say, get boxer() { return boxer; }, get hands() { return hands; }, get fight() { return fight; }, set fight(f) { fight = f; }, startFight, playerPunch, get level() { return level; }, get fps() { return fpsAvg; }, lagLog, coreReady, trackReady, set input(v) { input = v; }, set mode(v) { mode = v; } };
+window.__game = { draw, THREE, scene, cam, cinema, moves, tracker, tick, renderer, say, get boxer() { return boxer; }, get hands() { return hands; }, get replay() { return replay; }, get fight() { return fight; }, set fight(f) { fight = f; }, startFight, playerPunch, get level() { return level; }, get fps() { return fpsAvg; }, lagLog, coreReady, trackReady, set input(v) { input = v; }, set mode(v) { mode = v; } };
