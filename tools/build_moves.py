@@ -12,8 +12,11 @@ STRIKES = [('jab', 'L', 'head', '14_01', 5.08, .62, .18, -47), ('jab', 'L', 'hea
     ('upper', 'R', 'head', '14_02', 8.43, .62, .5, -20), ('upper', 'R', 'head', '14_03', 25.28, .62, .5, -24), ('upper', 'R', 'head', '14_01', 35.28, .62, .5, 0),
     ('upper', 'L', 'head', '14_01', 19.78, .40, .5, -36), ('upper', 'L', 'head', '15_13', 58.42, .62, .5, 12),
     ('cross', 'R', 'body', '14_03', 27.03, .62, .10, -26), ('jab', 'L', 'body', '14_03', 27.20, .34, .10, -26), ('cross', 'R', 'body', '14_03', 29.13, .62, .12, -26)]
-IDLE = [('14_02', 9.1, 12.4, -12), ('14_03', 30.4, 33.2, -29), ('14_02', 2.6, 5.1, -11), ('14_03', 18.0, 20.0, -33), ('14_01', 9.1, 10.9, -40), ('14_03', 12.4, 14.1, -35)]
+IDLE = [('14_02', 9.1, 12.4, -12), ('14_03', 30.4, 33.2, -29), ('14_02', 2.6, 5.1, -11), ('14_03', 18.0, 20.0, -33), ('14_01', 9.1, 10.9, -40), ('14_03', 12.4, 14.1, -35), ('14_02', 19.1, 20.5, -8), ('14_03', 37.1, 38.7, -29), ('14_03', 34.6, 35.9, -32), ('14_01', 3.3, 4.6, -46), ('14_01', 16.3, 17.5, -46)]
 EVADE = [('13_17', 3.55, 5.0, -29), ('13_17', 11.6, 12.9, 0)]
+# Παραπάτημα: μεθυσμένο περπάτημα παιγμένο ανάποδα, άρα προς τα πίσω. Πτώση: του τραβούν το χαλί. Σήκωμα: από ανάσκελα ως τη στάση μάχης.
+DAZE = [('91_09', 29.0, 30.7, -3), ('91_09', 20.0, 21.7, 9), ('91_09', 15.5, 17.0, -172)]
+FALL = [('90_18', .62, 2.1, 0)]; RISE = [('77_18', 1.0, 5.3, 149)]
 C = {}
 def body(f):
     if f in C: return C[f]
@@ -39,6 +42,13 @@ def put(meta, A): meta['at'] = sum(len(x) for x in data); meta['n'] = len(A); cl
 for k, s, z, f, t, pre, post, hd in STRIKES: put(dict(type='strike', kind=k, side=s, zone=z, contact=round(pre, 3)), cut(f, t - pre, t + post, hd))
 for f, a, b, hd in IDLE: put(dict(type='idle'), cut(f, a, b, hd))
 for f, a, b, hd in EVADE: put(dict(type='evade'), cut(f, a, b, hd))
+for f, a, b, hd in DAZE:
+    X = cut(f, a, b, hd)[::-1].copy()
+    o = X[0, [0, 2]].copy()
+    for i in (0, 39, 45): X[:, [i, i + 2]] -= o
+    put(dict(type='daze'), X)
+for f, a, b, hd in FALL: put(dict(type='fall'), cut(f, a, b, hd))
+for f, a, b, hd in RISE: put(dict(type='rise'), cut(f, a, b, hd))
 A = np.concatenate(data); q = np.round(A * 8000).astype(np.int32); assert np.abs(q).max() < 32767, np.abs(A).max()
 raw = q.astype('<i2').tobytes(); os.makedirs(f'{ROOT}/public/moves', exist_ok=True)
 json.dump(dict(fps=60, width=A.shape[1], scale=8000, clips=clips, data=base64.b64encode(raw).decode()), open(f'{ROOT}/public/moves/boxing.json', 'w'), separators=(',', ':'))

@@ -16,4 +16,4 @@ const S = {
   count: () => { __game.cam.fov = 50; __game.cam.updateProjectionMatrix(); const f = __game.fight; f.phase = 'countdown'; f.t = 2.5; run(.4); },
 };
 for (const [n, f] of Object.entries(S)) { await p.evaluate(f); if (only.length && !only.includes(n)) continue; await p.screenshot({ path: `${out}/${n}.png` }); }
-console.log('level', await p.evaluate(() => __game.level)); await b.close();
+console.log('level', await p.evaluate(() => __game.level)); Promise.race([b.close(), new Promise((r) => setTimeout(r, 3000))]).then(() => process.exit(0));

@@ -40,7 +40,7 @@ export function buildCinema(scene) {
 
   // Πανί: ασβεστωμένος τοίχος με μαύρο περίγραμμα, όπως στα θερινά.
   const lime = tex(speckle(512, 512, '#e9e4d6', [[900, '#cfc6b0', 2, 26, .16], [260, '#a89f8a', 1, 5, .28], [90, '#fffdf4', 4, 30, .3]]), [3, 2]);
-  const wall = new THREE.MeshStandardMaterial({ map: lime, roughness: .95 }), sheet = new THREE.MeshStandardMaterial({ map: lime, roughness: .95, color: 0x8a8478 }); // σκουρότερο, για να μη σβήνει τον αντίπαλο
+  const wall = new THREE.MeshStandardMaterial({ map: lime, roughness: .95 }), sheet = new THREE.MeshStandardMaterial({ map: lime, roughness: .95, color: 0xa9a294 }); // σκουρότερο, για να μη σβήνει τον αντίπαλο
   add(new THREE.PlaneGeometry(S.w, S.h), sheet, 0, S.y, S.z);
   const black = new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: .9 }), house = new THREE.MeshStandardMaterial({ map: tex(speckle(512, 512, '#b9a48b', [[700, '#8d7558', 3, 40, .15], [200, '#6f5a44', 1, 8, .3]]), [6, 2]), roughness: 1 });
   add(new THREE.PlaneGeometry(S.w + .9, S.h + .5), black, 0, S.y + .1, S.z - .03);
@@ -75,12 +75,12 @@ export function buildCinema(scene) {
   const bulbs = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)), new THREE.PointsMaterial({ map: tex(glow), size: .55, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: new THREE.Color(1.9, 1.5, 1.1) })); scene.add(bulbs);
 
   // Φώτα. Η μηχανή προβολής είναι πίσω και πάνω από τον παίκτη, λίγο δεξιά.
-  const beam = new THREE.SpotLight(0xfff0dc, 4.2, 0, .41, .12, 0); beam.position.set(2.1, 2.0, 7); beam.target.position.set(0, S.y, S.z); beam.map = film.texture; beam.castShadow = true;
+  const beam = new THREE.SpotLight(0xfff2e2, 3.3, 0, .41, .12, 0); beam.position.set(2.1, 2.0, 7); beam.target.position.set(0, S.y, S.z); beam.map = film.texture; beam.castShadow = true;
   beam.shadow.mapSize.set(2048, 2048); beam.shadow.camera.near = 3; beam.shadow.camera.far = 20; beam.shadow.bias = -.0006; beam.shadow.normalBias = .012; beam.shadow.radius = 4; scene.add(beam, beam.target);
-  const key = new THREE.SpotLight(0xffe6c4, 1.9, 0, .5, .9, 0); key.position.set(2.0, 3.6, 4.2); key.target.position.set(0, .9, 0); key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.camera.near = 1; key.shadow.camera.far = 9; key.shadow.bias = -.0006; key.shadow.normalBias = .012; key.shadow.radius = 6; scene.add(key, key.target);
-  const rimL = new THREE.SpotLight(0xffa860, 7, 0, .5, .8, 0); rimL.position.set(-3.4, 3.4, -3.4); rimL.target.position.set(0, 1.2, 0);
+  const key = new THREE.SpotLight(0xfff0df, 1.45, 0, .5, .9, 0); key.position.set(2.0, 3.6, 4.2); key.target.position.set(0, .9, 0); key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.camera.near = 1; key.shadow.camera.far = 9; key.shadow.bias = -.0006; key.shadow.normalBias = .012; key.shadow.radius = 6; scene.add(key, key.target);
+  const rimL = new THREE.SpotLight(0xffb77a, 5.5, 0, .5, .8, 0); rimL.position.set(-3.4, 3.4, -3.4); rimL.target.position.set(0, 1.2, 0);
   const rimR = new THREE.SpotLight(0x7fa6d8, 4.5, 0, .5, .8, 0); rimR.position.set(3.6, 3.0, -3.0); rimR.target.position.set(0, 1.2, 0); scene.add(rimL, rimL.target, rimR, rimR.target);
-  const sky = new THREE.HemisphereLight(0x3a4d70, 0x4d3826, .75); scene.add(sky);
+  const sky = new THREE.HemisphereLight(0x44587c, 0x4d3c2c, .85); scene.add(sky);
 
   // Σκόνη στη δέσμη
   const N = 900, d = new Float32Array(N * 3), at = (i) => { const u = Math.random(), z = 6 - u * 13, r = .12 + (7 - z) / 15 * 2.6; d.set([2.1 * (1 - (7 - z) / 15) + (Math.random() * 2 - 1) * r * 1.7, 2.0 + (7 - z) / 15 + (Math.random() * 2 - 1) * r, z], i * 3); }; for (let i = 0; i < N; i++) at(i);

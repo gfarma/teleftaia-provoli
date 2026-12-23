@@ -8,4 +8,4 @@ console.log(await p.evaluate(() => {
   const miss = []; const K = [['jab', 'L', 'head'], ['cross', 'R', 'head'], ['hook', 'L', 'head'], ['hook', 'R', 'head'], ['upper', 'R', 'head'], ['upper', 'L', 'head'], ['cross', 'R', 'body'], ['jab', 'L', 'body']]; let a = null;
   out['γροθιές, 60 δευτερόλεπτα'] = walk(3600, (i) => { if (a && a.t >= a.T.wind + a.T.hit && !a.seen) { a.seen = 1; miss.push(Math.abs(B.hand[a.side].z - (a.aim.z - .215))); } if (i % 90 === 0) { const k = K[(i / 90) % K.length]; a = B.throw(...k); a.aim = { x: 0, y: 1.52, z: 1.24 }; } });
   out['το γάντι χάνει τον στόχο, m'] = { μέσο: q(miss, .5), χειρότερο: q(miss, .999) }; return out;
-})); await b.close();
+})); Promise.race([b.close(), new Promise((r) => setTimeout(r, 3000))]).then(() => process.exit(0)); // ο Chrome μερικές φορές αργεί να κλείσει

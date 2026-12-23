@@ -2,15 +2,18 @@
 import * as THREE from 'three';
 import { twoBone } from './boxer.js';
 import { Motion, AT } from './motion.js';
+import { realSkin } from './materials.js';
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), ease = (t) => { t = clamp(t); return t * t * (3 - 2 * t); }, _m = new THREE.Matrix4();
 const GUARD = { L: V(-.165, -.215, -.43), R: V(.175, -.235, -.37) }, UP = .26, FORE = .27; // στον χώρο της κάμερας
 const LAUNCH = .17; // τόσο κρατά η εκτόξευση στην καταγραφή. Παίζεται πιο γρήγορα, όσο χρειάζεται για να προλάβει την επαφή.
 
 export class Hands {
-  constructor(camera, gloveMesh, gloveMat, skinMat, library) {
+  constructor(camera, gloveMesh, gloveMat, map, relief, library) {
     this.cam = camera; this.h = {}; this.lib = library; this.live = new Motion(library); this.buf = new Float64Array(library.w); this.body = { y: 0, r: 0, z: 0 };
     const arm = new THREE.CylinderGeometry(.036, .050, 1, 20, 6); arm.translate(0, .5, 0); const paint = (g) => g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 4).map((_, i) => (i % 4 > 1 ? 1 : 0)), 4)); paint(arm);
-    const ball = new THREE.SphereGeometry(.050, 20, 14); paint(ball);
+    const patch = (g) => { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, .10 + .12 * uv.getY(i), .13 + .10 * Math.abs(uv.getX(i) * 2 - 1)); }; patch(arm); // το δέρμα του πήχη από την ίδια φωτογραφία
+    const skinMat = realSkin(arm, map, relief, { uSweat: { value: .35 }, uRed: { value: .1 }, uHitL: { value: 0 }, uHitR: { value: 0 }, uBody: { value: 0 } }, { color: 0xb9a08f, userData: { metres: .3 } });
+    const ball = new THREE.SphereGeometry(.050, 20, 14); paint(ball); patch(ball);
     for (const s of 'LR') {
       const g = new THREE.Group(), mesh = gloveMesh.clone(); mesh.material = gloveMat; mesh.frustumCulled = false; g.add(mesh); if (s === 'R') g.scale.x = -1;
       const a = new THREE.Mesh(arm, skinMat), b = new THREE.Mesh(arm, skinMat), j = new THREE.Mesh(ball, skinMat); for (const o of [a, b, j]) o.frustumCulled = false; camera.add(g, a, b, j);

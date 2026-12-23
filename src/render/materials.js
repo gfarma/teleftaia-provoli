@@ -27,34 +27,58 @@ function painted(params, paint, uniforms = {}, scale = 1) {
   return m;
 }
 
-const sizeOf = (geo, metres) => { geo.computeBoundingBox(); const b = geo.boundingBox; return metres / (b.max.y - b.min.y); };
+const sizeOf = (geo, metres) => { if (!metres) return 1; geo.computeBoundingBox(); const b = geo.boundingBox; return metres / (b.max.y - b.min.y); };
 
-export function skin(geo) {
-  return painted({ color: 0xa8775f, roughness: 0.56, specularIntensity: 0.55, sheen: 0.25, sheenRoughness: 0.5, sheenColor: new THREE.Color(0x8a3a26) }, /* glsl */`
-    float big = fbm(p*9.), mid = fbm(p*38.), fine = vn(p*420.), pore = vn(p*900.);
-    col *= .84 + .30*big; col = mix(col, col*vec3(1.16,.80,.74), smoothstep(.45,.75,mid)*.35 + k.g*.40);
-    col *= mix(1., .90, smoothstep(.62,.70,vn(p*140.)) * .6);
-    float hair = clamp(k.r*1.25 - fine*.42*(1.-k.r), 0., 1.);
-    col = mix(col, vec3(.020,.015,.012)*(.7+.6*pore), hair*.93);
-    float wet = smoothstep(.58 - uSweat*.34, .80 - uSweat*.25, mid*.6 + big*.5) * uSweat;
-    rough = mix(.60 + .12*fine - .10*big, .24, wet*.75); rough = mix(rough, .78, hair);
-    bump = (fine*.00016 + pore*.00010) * (1.-wet*.6) + hair*pore*.0007;`, { uSweat: { value: 0.25 } }, sizeOf(geo, 1.69));
+// Το φως μπαίνει στο δέρμα και βγαίνει λίγο πιο πέρα, πιο κόκκινο. Η διάχυση κρίνεται στην απαλή επιφάνεια, η γυαλάδα στους πόρους.
+const SKIN_LIGHT = THREE.ShaderChunk.lights_physical_pars_fragment.replace('vec3 irradiance = dotNL * directLight.color;', `vec3 irradiance = dotNL * directLight.color;
+	float softNL = dot( mix( geometryNormal, gSoft, .55 ), directLight.direction ); vec3 wrapW = vec3( .20, .10, .07 );
+	vec3 deep = smoothstep( vec3( 0. ), vec3( 1. ), clamp( ( softNL + wrapW ) / ( 1. + wrapW ), 0., 1. ) * vec3( .92, .97, 1. ) + vec3( .0 ) ); vec3 skinIrradiance = mix( vec3( dotNL ), deep, .75 ) * directLight.color;`)
+  .replace('reflectedLight.directDiffuse += irradiance *', 'reflectedLight.directDiffuse += skinIrradiance *');
+if (!SKIN_LIGHT.includes('directDiffuse += skinIrradiance')) throw new Error('three.js άλλαξε: δες το SKIN_LIGHT');
+
+// Φωτογραφικό δέρμα (tools/build_skin.py). u: κοινά για κεφάλι και σώμα: uSweat, uRed (κοκκίνισμα από χτυπήματα), uHitL, uHitR (μάγουλα), uBody.
+export function realSkin(geo, map, relief, u, params = {}) {
+  const m = new THREE.MeshPhysicalMaterial({ map, roughness: .5, specularIntensity: .62, ior: 1.42, ...params }), uv = { uScale: { value: sizeOf(geo, params.userData?.metres ?? .3) }, tRelief: { value: relief }, ...u };
+  m.userData.u = uv;
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, uv);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest; uniform float uScale;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position * uScale;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vRest; uniform sampler2D tRelief; uniform float uSweat, uRed, uHitL, uHitR, uBody; vec3 gSoft; ${NOISE}
+      vec3 reliefN(vec3 N, vec3 P, vec2 uv, vec3 t){ vec3 q0 = dFdx(P), q1 = dFdy(P); vec2 s0 = dFdx(uv), s1 = dFdy(uv); vec3 a = cross(q1,N), b = cross(N,q0); vec3 T = a*s0.x + b*s1.x, B = a*s0.y + b*s1.y; float d = max(dot(T,T), dot(B,B)); float k = d == 0. ? 0. : inversesqrt(d); return normalize(T*t.x*k + B*t.y*k + N*t.z); }`)
+      .replace('#include <lights_physical_pars_fragment>', SKIN_LIGHT)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      { gSoft = normal; vec4 r = texture2D(tRelief, vMapUv); vec3 t = vec3(r.xy*2.-1., 0.); t.y = -t.y; t.xy *= 1.15; t.z = sqrt(max(.1, 1. - dot(t.xy,t.xy))); vec3 P = -vViewPosition;
+        float near = clamp(1.7 - length(P)*.75, 0., 1.), fine = vn(vRest*900.), pore = vn(vRest*1900.), big = fbm(vRest*11.), mid = fbm(vRest*46.);
+        bool isHead = vMapUv.x > .635 && vMapUv.y > .14 && vMapUv.y < .83; vec2 c = vMapUv - vec2(.862, .485);
+        float cheekL = exp(-dot((vMapUv - vec2(.862,.408))*vec2(1.,.8), (vMapUv - vec2(.862,.408))*vec2(1.,.8))*900.), cheekR = exp(-dot((vMapUv - vec2(.862,.562))*vec2(1.,.8), (vMapUv - vec2(.862,.562))*vec2(1.,.8))*900.), nose = exp(-dot(c-vec2(.016,0.), c-vec2(.016,0.))*2600.);
+        float belly = isHead ? 0. : exp(-dot(vMapUv-vec2(.385,.60), vMapUv-vec2(.385,.60))*60.);
+        float red = clamp(uRed*(.35 + .5*big) * (isHead ? 1. : .55) + uHitL*cheekL + uHitR*cheekR + max(uHitL,uHitR)*nose*.6 + uBody*belly*.8, 0., 1.);
+        diffuseColor.rgb *= mix(vec3(1.), vec3(1.06,.62,.56), red); diffuseColor.rgb *= .95 + .10*mid;
+        float lum = dot(diffuseColor.rgb, vec3(.3,.59,.11)), hair = isHead ? smoothstep(.20,.07,lum) : 0.;
+        float wet = uSweat * smoothstep(.62 - uSweat*.30, .84 - uSweat*.22, mid*.55 + big*.55), bead = smoothstep(.70,.80, vn(vRest*330.)) * wet * near;
+        roughnessFactor = mix(.60 - .17*r.b + .08*fine, .20, wet*.72) + hair*.22; normal = reliefN(normal, P, vMapUv, t);
+        normal = bumpN(normal, P, ((fine*.00010 + pore*.00006)*(1.-wet*.7) + bead*.00035 + hair*pore*.0006) * near); }`);
+  };
+  m.customProgramCacheKey = () => 'realSkin'; return m;
 }
 export function eyes() {
-  return painted({ color: 0xd8cfc4, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.03 }, /* glsl */`
-    vec3 d = normalize(k.rgb*2.-1.); d.xy -= vec2(uX,uY); float r = length(d.xy) / max(.2, d.z + .0); if (d.z < 0.) r = 9.;
-    float a = atan(d.y,d.x), fib = vn(vec3(a*9., r*4., 1.))*.5 + vn(vec3(a*24., r*9., 4.))*.5;
-    vec3 iris = mix(vec3(.10,.050,.020), vec3(.26,.14,.055), fib) * (1. - .7*smoothstep(.36,.50,r));
-    col = mix(col*vec3(.92,.84,.80), col*vec3(.75,.42,.36), smoothstep(.75,1.25,r)*.6);
-    col = mix(iris, col, smoothstep(.47,.54,r)); col = mix(vec3(.004), col, smoothstep(.17,.21,r));`, { uX: { value: 0 }, uY: { value: 0 } });
+  return painted({ color: 0xa89f95, roughness: 0.10, clearcoat: 1, clearcoatRoughness: 0.02 }, /* glsl */`
+    vec3 d = normalize(k.rgb*2.-1.); float lid = smoothstep(.62,.05,d.y + .10) * smoothstep(-.75,-.25,d.y); d.xy -= vec2(uX,uY); float r = length(d.xy) / max(.2, d.z); if (d.z < 0.) r = 9.;
+    float a = atan(d.y,d.x), fib = vn(vec3(a*9., r*4., 1.))*.5 + vn(vec3(a*26., r*9., 4.))*.5, vein = smoothstep(.56,.62, vn(vec3(d.xy*vec2(9.,30.), 2.))) * smoothstep(.6,1.3,r);
+    vec3 iris = mix(vec3(.040,.022,.011), vec3(.135,.080,.036), fib) * (1. - .75*smoothstep(.36,.52,r)) * (1. + .5*smoothstep(.1,-.3,d.y));
+    col = mix(col*vec3(.90,.84,.78), col*vec3(.78,.46,.38), smoothstep(.8,1.5,r)*.7 + vein*.30 + uRedEye*.18);
+    col = mix(iris, col, smoothstep(.47,.56,r)); col = mix(vec3(.003), col, smoothstep(.15,.20,r)); col *= mix(.34, 1., lid);`, { uX: { value: 0 }, uY: { value: 0 }, uRedEye: { value: 0 } });
 }
+export const hairs = () => new THREE.MeshStandardMaterial({ color: 0x17130f, roughness: .8, side: THREE.DoubleSide });
+export const mouthguard = () => new THREE.MeshPhysicalMaterial({ color: 0x57514a, roughness: .42, clearcoat: .25 });
 export function cloth(geo, base, trim) {
   const c = new THREE.Color(trim);
-  return painted({ color: base, roughness: 0.6, sheen: 0.5, sheenRoughness: 0.35, sheenColor: new THREE.Color(base).lerp(new THREE.Color(0xffffff), 0.4), side: THREE.DoubleSide }, /* glsl */`
+  return painted({ color: base, roughness: 0.42, sheen: 0.9, sheenRoughness: 0.3, sheenColor: new THREE.Color(base).lerp(new THREE.Color(0xffffff), 0.4), side: THREE.DoubleSide }, /* glsl */`
     vec3 trim = vec3(${c.r.toFixed(3)},${c.g.toFixed(3)},${c.b.toFixed(3)});
-    float weave = vn(vec3(p.xy*900.,p.z*900.)); col = mix(col, trim, smoothstep(.45,.55,k.r)); col *= .88 + .2*fbm(p*20.);
-    rough = .60 + .1*weave; bump = weave*.00012 + fbm(p*26.)*.004;`, {}, sizeOf(geo, 0.42));
+    float weave = vn(p*1100.), rib = .5 + .5*sin(p.y*900.); col = mix(col, trim, smoothstep(.45,.55,k.r)); col *= .86 + .22*fbm(p*18.); col *= mix(1., .72 + .3*rib, k.g);
+    rough = mix(.40 + .10*weave, .8, k.g); bump = weave*.00008 + rib*k.g*.0009 + fbm(p*vec3(34.,9.,34.))*.0045*(1.-k.g);`, {}, sizeOf(geo, 0.42));
 }
+// Παπούτσια: δέρμα με κορδόνια (G) και άσπρη σόλα (R).
 export function leather(geo, base, cuff, wear = 0.5) {
   const c = new THREE.Color(cuff);
   return painted({ color: base, roughness: 0.38, clearcoat: 0.35, clearcoatRoughness: 0.35 }, /* glsl */`

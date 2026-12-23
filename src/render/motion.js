@@ -31,12 +31,13 @@ export class Motion {
     this.clip = c; this.t = t; this.since = 0; this.span = span || 1; this.mode = 'clip';
   }
   update(dt, rate = 1) {
+    this.low = this.clip.type === 'fall' || (this.clip.type === 'rise' && this.t < 3.0);
     const { lib, raw, p } = this, was = [raw[AT.L.foot], raw[AT.L.foot + 2], raw[AT.R.foot], raw[AT.R.foot + 2]]; this.t += dt * rate; this.since += dt;
-    if (this.t >= (this.mode === 'idle' ? this.end : this.clip.len - .08)) this.idle();
+    if (this.t >= (this.mode === 'idle' ? this.end : this.clip.len - .08)) { if (this.clip.type === 'fall') this.t = this.clip.len - .08; else this.idle(this.clip.type === 'rise' ? .5 : .34); }
     lib.sample(this.clip, this.t, raw);
     if (dt > 0) for (const [s, i] of [['L', 0], ['R', 2]]) { const g = AT[s].foot, v = Math.hypot(raw[g] - was[i], raw[g + 2] - was[i + 1]) / dt; this.still[s] = raw[g + 1] < .105 && (v < .45 || v > 8); }
     // Επιστροφή στη θέση του μόνο όσο τα πόδια πατούν βήμα, ώστε να μη γλιστρά.
-    if (dt > 0) { const v = Math.hypot(raw[AT.L.foot] - was[0], raw[AT.L.foot + 2] - was[1]) / dt + Math.hypot(raw[AT.R.foot] - was[2], raw[AT.R.foot + 2] - was[3]) / dt, k = v > 8 ? 0 : clamp((v - .25) / 1.4) * dt * 2.6; this.base[0] += (this.home[0] - p[0]) * k; this.base[1] += (this.home[1] - p[2]) * k; }
+    if (dt > 0 && !this.low) { const v = Math.hypot(raw[AT.L.foot] - was[0], raw[AT.L.foot + 2] - was[1]) / dt + Math.hypot(raw[AT.R.foot] - was[2], raw[AT.R.foot + 2] - was[3]) / dt, k = v > 8 ? 0 : clamp((v - .25) / 1.4) * dt * 2.6; this.base[0] += (this.home[0] - p[0]) * k; this.base[1] += (this.home[1] - p[2]) * k; }
     const w = 1 - smooth(this.since / this.span); for (let j = 0; j < lib.w; j++) p[j] = raw[j] + this.off[j] * w;
     for (const g of GROUND) { p[g] += this.base[0]; p[g + 2] += this.base[1]; }
     for (const q of QUATS) { const n = Math.hypot(p[q], p[q + 1], p[q + 2], p[q + 3]); for (let j = 0; j < 4; j++) p[q + j] /= n; }
