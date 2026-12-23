@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0b0d12">
+<meta name="description" content="Πυγμαχία με την κάμερα, σε θερινό σινεμά. Ρίχνεις αληθινές γροθιές.">
+<meta property="og:title" content="Τελευταία Προβολή">
+<meta property="og:description" content="Πυγμαχία με την κάμερα, σε θερινό σινεμά.">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Τελευταία Προβολή</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%230b0d12'/><path d='M4 27 14 5h4l10 22z' fill='%23ffe2b0'/></svg>">
+</head>
+<body data-screen="menu">
+<canvas id="stage" aria-hidden="true"></canvas>
+<div id="touch"></div>
+
+<section id="menu" class="screen">
+  <h1>Τελευταία<br>Προβολή</h1>
+  <p class="tag">Το σινεμά κλείνει απόψε. Εκτός αν ρίξεις κάτω τον άνθρωπο που δουλεύει τη μηχανή.</p>
+  <div class="go">
+    <button id="withCam" class="main" disabled><span>Παίξε με την κάμερα</span><i></i></button>
+    <button id="noCam" class="plain" disabled>Παίξε χωρίς κάμερα</button>
+  </div>
+  <p id="loadText" class="small" role="status">Φορτώνει…</p>
+  <p class="small">Η κάμερα ανοίγει μόνο αν το πατήσεις. Η εικόνα δεν φεύγει από τη συσκευή σου.</p>
+</section>
+
+<section id="setup" class="screen">
+  <div class="mirror"><video id="cam" playsinline muted></video><canvas id="bones"></canvas></div>
+  <h2 id="stepTitle"></h2><p id="stepText"></p><div id="pips"></div>
+  <button id="skip" class="plain">Πήγαινε κατευθείαν στον αγώνα</button>
+</section>
+
+<section id="keys" class="screen">
+  <h2>Τα χέρια σου</h2>
+  <dl class="forKeys">
+    <div><dt>J K</dt><dd>ευθεία, αριστερό και δεξί</dd></div><div><dt>U I</dt><dd>κροσέ</dd></div><div><dt>N M</dt><dd>άπερκατ</dd></div><div><dt>Shift</dt><dd>μαζί με γροθιά: στο σώμα</dd></div>
+    <div><dt>A D</dt><dd>γέρνεις αριστερά, δεξιά</dd></div><div><dt>S</dt><dd>σκύβεις</dd></div><div><dt>W</dt><dd>γάντια ψηλά</dd></div>
+  </dl>
+  <dl class="forTouch">
+    <div><dt>Άγγιγμα</dt><dd>ευθεία με το χέρι εκείνης της πλευράς</dd></div><div><dt>Σύρε στο πλάι</dt><dd>κροσέ</dd></div><div><dt>Σύρε πάνω</dt><dd>άπερκατ</dd></div><div><dt>Σύρε κάτω</dt><dd>χτύπημα στο σώμα</dd></div><div><dt>Κουμπιά</dt><dd>άμυνα, όσο τα κρατάς</dd></div>
+  </dl>
+  <button id="ready" class="main"><span>Στο ρινγκ</span></button>
+</section>
+
+<div id="hud">
+  <div id="reel"><b id="clock"></b><span id="reelName"></span></div>
+  <p id="sub" role="status"></p>
+  <div id="defend"><button data-hold="left">Αριστερά</button><button data-hold="duck">Σκύψε</button><button data-hold="guard">Γάντια</button><button data-hold="right">Δεξιά</button></div>
+</div>
+
+<section id="over" class="screen">
+  <h2 id="verdict"></h2><p id="verdictText"></p><ul id="credits"></ul>
+  <button id="again" class="main"><span>Ξανά</span></button><button id="home" class="plain">Στην αρχή</button>
+</section>
+
+<button id="gear" class="plain" aria-expanded="false" aria-controls="panel">Ρυθμίσεις</button>
+<aside id="panel" hidden>
+  <label>Ευαισθησία γροθιάς <output id="senseOut">κανονική</output><input id="sense" type="range" min="0.6" max="1.6" step="0.1" value="1"></label>
+  <p class="small">Δεξιά πιάνει και πιο αργές γροθιές. Αριστερά κόβει όσες δεν έριξες.</p>
+  <label class="row"><input id="meter" type="checkbox"> Δείξε μετρήσεις</label>
+  <pre id="stats" hidden></pre>
+  <button id="save" class="plain" hidden>Αποθήκευσε τις κινήσεις μου σε αρχείο</button>
+  <p class="small" id="saveNote" hidden>Το αρχείο έχει μόνο αριθμούς για τη θέση του σώματος στα τελευταία δύο λεπτά, καμία εικόνα. Κατεβαίνει στη συσκευή σου και δεν στέλνεται πουθενά.</p>
+</aside>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

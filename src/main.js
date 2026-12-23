@@ -1,0 +1,206 @@
+import './style.css';
+import * as THREE from 'three';
+import { FIGHT, QUALITY } from './tuning.js';
+import { BASE, fetchBytes, parseModel } from './render/load.js';
+import { Boxer } from './render/boxer.js';
+import { Hands } from './render/hands.js';
+import { buildCinema, envMap } from './render/cinema.js';
+import { Picture } from './render/picture.js';
+import { skin, eyes, cloth, leather } from './render/materials.js';
+import { Moves } from './input/moves.js';
+import { Tracker } from './input/camera.js';
+import { Manual } from './input/manual.js';
+import { Fight } from './game/fight.js';
+import { Sound } from './audio.js';
+import { SAY, STEPS, REEL, VERDICT, CAMERA_ERROR, punchName } from './words.js';
+
+const $ = (id) => document.getElementById(id), any = (a) => a[Math.random() * a.length | 0], clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const phone = matchMedia('(pointer: coarse)').matches, screen_ = (n) => { document.body.dataset.screen = n; };
+
+// ---------- Σκηνή ----------
+const renderer = new THREE.WebGLRenderer({ canvas: $('stage'), antialias: false, powerPreference: 'high-performance', stencil: false });
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.NoToneMapping; renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(58, 1, .04, 60); cam.rotation.order = 'YXZ'; scene.add(cam);
+scene.environment = envMap(renderer); scene.environmentIntensity = .55;
+const cinema = buildCinema(scene), picture = new Picture(renderer), sound = new Sound();
+const EYE = new THREE.Vector3(0, 1.60, 1.30);
+
+let level = phone ? 2 : 1, slowFor = 0, fpsAvg = 60;
+function resize() {
+  const q = QUALITY.steps[level], w = innerWidth, h = innerHeight, d = Math.min(devicePixelRatio, q.dpr);
+  renderer.setPixelRatio(d); renderer.setSize(w, h, false); picture.size(Math.round(w * d), Math.round(h * d), level < 4 ? 4 : 0);
+  cam.aspect = w / h; cam.fov = w > h ? 50 : 68; cam.updateProjectionMatrix();
+  cinema.dust.geometry.setDrawRange(0, q.dust); for (const l of [cinema.beam, cinema.key]) { const s = l === cinema.key ? q.shadow / 2 : q.shadow; if (l.shadow.mapSize.x !== s) { l.shadow.mapSize.set(s, s); l.shadow.map?.dispose(); l.shadow.map = null; } }
+}
+addEventListener('resize', resize); resize();
+function watchSpeed(dt) {
+  fpsAvg += (1 / dt - fpsAvg) * .03; const lim = phone ? QUALITY.phoneSlow : QUALITY.slow;
+  slowFor = 1 / fpsAvg > lim && !document.hidden ? slowFor + dt : 0;
+  if (slowFor > 1.5 && level < QUALITY.steps.length - 1) { level++; slowFor = -1.5; fpsAvg = 60; resize(); }
+}
+
+// ---------- Κατέβασμα ----------
+let boxer, hands, skinMat, eyeMat; const tracker = new Tracker(), moves = new Moves();
+const TOTAL = { core: __CORE_BYTES__, track: __TRACK_BYTES__ }, got = { core: 0, track: 0 };
+const showLoad = () => { const p = clamp((got.core + got.track) / (TOTAL.core + TOTAL.track)); $('withCam').querySelector('i').style.setProperty('--left', 1 - p); $('loadText').textContent = p < 1 ? `Φορτώνει: ${Math.floor(p * 100)}%` : ''; };
+const count = (k) => (n) => { got[k] += n; showLoad(); };
+async function loadCore() {
+  const [body, glove] = await Promise.all([fetchBytes('models/stathis.glb', count('core')), fetchBytes('models/glove.glb', count('core')), sound.load(count('core')), document.fonts.load('800 40px "Sofia Sans Extra Condensed"', 'Τελ')]);
+  const model = await parseModel(body), g = await parseModel(glove); let mesh; g.traverse((o) => { if (o.isMesh) mesh = o; });
+  model.traverse((o) => { if (!o.isMesh) return; const n = o.material.name; if (n === 'Skin') o.material = skinMat = skin(o.geometry); else if (n === 'Eyes') o.material = eyeMat = eyes(); else if (n === 'Shorts') o.material = cloth(o.geometry, 0x14202c, 0xb9a988); else { o.material = leather(o.geometry, 0x15130f, 0xd8cfb8, .3); } });
+  mesh.material = leather(mesh.geometry, 0x5e140f, 0x120d0a, .7); boxer = new Boxer(model, mesh); boxer.root.scale.setScalar(1.05); scene.add(boxer.root);
+  const mine = leather(mesh.geometry, 0xb09a72, 0x3a2416, 1), armGeo = new THREE.BoxGeometry(.1, 1, .1), armSkin = skin(armGeo); hands = new Hands(cam, mesh, mine, armSkin);
+  $('noCam').disabled = false;
+}
+let trackReady;
+async function loadTrack() {
+  const [wasm, model] = await Promise.all([fetchBytes('vendor/vision_wasm_module_internal.wasm', count('track')), fetchBytes('models/pose_landmarker_lite.task', count('track'))]);
+  got.track = TOTAL.track; showLoad(); $('loadText').textContent = 'Στήνει τη μηχανή…'; await tracker.load(BASE, wasm, model);
+}
+const coreReady = loadCore().catch((e) => { console.error(e); $('loadText').textContent = 'Κάτι δεν κατέβηκε. Έλεγξε τη σύνδεση και άνοιξε ξανά τη σελίδα.'; throw e; });
+trackReady = coreReady.then(loadTrack).then(() => { $('withCam').disabled = false; $('loadText').textContent = ''; }, (e) => { console.warn(e); if (boxer) $('loadText').textContent = 'Η αναγνώριση κινήσεων δεν ξεκίνησε σε αυτή τη συσκευή. Μπορείς να παίξεις χωρίς κάμερα.'; });
+
+// ---------- Κατάσταση ----------
+let fight = null, mode = 'menu', input = 'keys', step = null, look = { x: 0, y: 0 }, kick = { x: 0, y: 0, r: 0, z: 0 }, daze = 0, flash = 0, stop = 0, burn = 0, subFor = 0, saidAt = {}, log = [], lagLog = [], lostAt = 0;
+const say = (t, hold = 2.2) => { $('sub').textContent = t; subFor = hold; };
+const remark = (k, hold) => { const now = performance.now(); if (subFor > 1.2 || now - (saidAt[k] ?? -9e9) < 7000) return; saidAt[k] = now; say(any(SAY[k]), hold); };
+
+function me() {
+  if (input !== 'cam') return manual.state;
+  return { guard: moves.tracked ? moves.guard : 0, slip: moves.slip, duck: moves.duck, head: { x: clamp(moves.head.x + moves.head.vx * .04, -1.6, 1.6), y: clamp(moves.head.y + moves.head.vy * .04, -1.8, .5) } };
+}
+const spot = (zone, side) => { const p = boxer.head.clone(); if (zone === 'body') { p.y -= .42; p.z += .10; } else p.z += .10; p.x += side === 'L' ? -.03 : .03; return boxer.root.localToWorld(p); };
+
+// Η γροθιά του παίκτη, απ' όπου κι αν ήρθε. Το γάντι φεύγει αμέσως, το χτύπημα κρίνεται στην επαφή.
+function playerPunch(u, seenAt = performance.now()) {
+  if (!boxer) return; u.kind ??= u.side === 'L' ? 'jab' : 'cross';
+  const T = FIGHT.contact[u.kind]; hands.punch(u, spot(u.zone, u.side), T); sound.whoosh(.16 + .22 * u.power, u.side === 'L' ? -.4 : .4, .15); lagLog.push(performance.now() - seenAt);
+  if (fight?.phase === 'round') { fight.punch(u); if (fight.p.breath < 8) remark('breath'); }
+  if (mode === 'setup' && step) setTimeout(() => stepPunch(u), 140);
+}
+const manual = new Manual($('touch'), $('defend'), playerPunch);
+
+tracker.onPose = (p, t, now) => {
+  moves.aspect = tracker.aspect; if (p) { log.push({ t: Math.round(t * 1000), p: Array.from(p, (x) => +x.toFixed(3)) }); if (log.length > 3600) log.shift(); }
+  for (const e of moves.update(p, t)) {
+    if (e.type === 'punch') playerPunch(e.punch, now); else if (mode === 'setup') stepMove(e);
+    if (e.type === 'lost') lostAt = now; if (e.type === 'found') { lostAt = 0; if ($('sub').textContent === SAY.lost) subFor = 0; }
+  }
+  if (mode === 'setup') drawBones(p);
+};
+
+// ---------- Πρόβα ----------
+let tops = [], slips = new Set(), done = 0;
+function setStep(i) {
+  step = STEPS[i]; done = 0; if (!step) return startFight(); if (step.id === 'left') moves.learning = true; if (step.id === 'slip') { moves.learnHead(tops); moves.learning = false; }
+  $('stepTitle').textContent = step.title; $('stepText').textContent = step.text; pips();
+}
+const pips = () => { $('pips').innerHTML = Array.from({ length: step.need }, (_, i) => `<b class="${i < done ? 'on' : ''}"></b>`).join(''); };
+function advance() { done++; pips(); sound.tick(); if (done >= step.need) { const s = step; setTimeout(() => step === s && setStep(STEPS.indexOf(s) + 1), 450); } }
+function stepPunch(u) { if (!step || done >= step.need) return; if ((step.id === 'left' && u.side === 'L') || (step.id === 'right' && u.side === 'R')) { if (u.top !== undefined) tops.push(u.top); boxer.hit({ kind: u.kind, zone: 'head', x: u.side === 'R' ? 1 : -1, power: .35, blocked: false }); sound.play('block', .7); advance(); } }
+function stepMove(e) { if (!step || done >= step.need) return; if (step.id === 'stand' && e.type === 'ready') advance(); if (step.id === 'slip' && e.type === 'slip' && e.side && !slips.has(e.side)) { slips.add(e.side); advance(); } if (step.id === 'duck' && e.type === 'duck' && e.on) advance(); }
+function drawBones(p) {
+  const c = $('bones'), v = $('cam'), g = c.getContext('2d'); if (v.videoWidth && c.width !== v.videoWidth) { c.width = v.videoWidth; c.height = v.videoHeight; $('setup').style.setProperty('--ar', v.videoWidth / v.videoHeight); }
+  g.clearRect(0, 0, c.width, c.height); if (!p) return; const P = (i) => [p[i * 7] * c.width, p[i * 7 + 1] * c.height]; g.strokeStyle = '#ffe2b0'; g.lineWidth = c.width / 110; g.lineCap = 'round';
+  for (const l of [[11, 12], [11, 13, 15], [12, 14, 16], [11, 23, 24, 12]]) { g.beginPath(); l.forEach((i, k) => g[k ? 'lineTo' : 'moveTo'](...P(i))); g.stroke(); } g.fillStyle = '#a8452c'; for (const i of [15, 16]) { g.beginPath(); g.arc(...P(i), c.width / 38, 0, 7); g.fill(); }
+}
+
+// ---------- Ροή ----------
+let wake; const keepAwake = async () => { try { wake = await navigator.wakeLock?.request('screen'); } catch { /* προαιρετικό */ } };
+document.addEventListener('visibilitychange', () => { if (!document.hidden && mode !== 'menu') keepAwake(); });
+$('withCam').onclick = async () => {
+  sound.start(); $('withCam').disabled = true; $('loadText').textContent = 'Ανοίγει η κάμερα…';
+  try { await tracker.open($('cam')); } catch (e) { console.warn(e); $('loadText').textContent = CAMERA_ERROR[e.name] ?? CAMERA_ERROR.other; $('withCam').disabled = false; return; }
+  $('withCam').disabled = false; $('loadText').textContent = ''; input = 'cam'; document.body.dataset.input = 'cam'; moves.reset(); tops = []; slips.clear(); mode = 'setup'; screen_('setup'); setStep(0); keepAwake();
+};
+$('noCam').onclick = () => { sound.start(); input = phone ? 'touch' : 'keys'; document.body.dataset.input = input; mode = 'keys'; screen_('keys'); };
+$('ready').onclick = () => { keepAwake(); startFight(); };
+$('skip').onclick = () => { if (tops.length) moves.learnHead(tops); moves.learning = false; startFight(); };
+$('again').onclick = () => startFight();
+$('home').onclick = () => { if (tracker.running) tracker.close(); fight = null; mode = 'menu'; manual.active = false; cinema.film.show('blank'); resetBoxer(); screen_('menu'); };
+function resetBoxer() { boxer.strike = null; boxer.fatigue = 0; boxer.sway = 1; for (const k in boxer.s) { const s = boxer.s[k]; s.to = s.x = s.v = 0; } }
+function startFight() { step = null; resetBoxer(); fight = new Fight(); mode = 'fight'; manual.active = input !== 'cam'; daze = burn = 0; screen_('fight'); fight.begin(); }
+
+function onEvent(e) {
+  const f = fight;
+  if (e.type === 'phase') {
+    $('reelName').textContent = REEL[e.round] ?? '';
+    if (e.name === 'countdown') { cinema.film.show('leader', '3'); say(SAY.begin[e.round], 3); boxer.s.cover.to = 0; }
+    if (e.name === 'round') { cinema.film.show('blank'); sound.bell(1); }
+    if (e.name === 'rest') { cinema.film.show('card', 'ΔΙΑΛΕΙΜΜΑ'); sound.bell(2); say(SAY.rest, 4); }
+    if (e.name === 'over') finish();
+  } else if (e.type === 'throw') { const s = e.strike, b = boxer.throw(s.kind, s.side, s.zone, 1, s.T); b.aim = { x: cam.position.x / 1.05, y: (cam.position.y - EYE.y) / 1.05, z: .02 }; }
+  else if (e.type === 'interrupt') boxer.strike = null;
+  else if (e.type === 'stun') { boxer.strike = null; boxer.s.hr.v += 6; say(SAY.stun[0], 1.6); boxer.low = 1; setTimeout(() => (boxer.low = 0), 1100); }
+  else if (e.type === 'hit' && e.by === 'player') {
+    const { u, x, power } = e;
+    if (e.result === 'miss') { boxer.s.lean.v += (u.side === 'L' ? 1 : -1) * 9; boxer.s.duck.v += u.kind === 'hook' ? 8 : 2; remark('miss', 1.3); return; }
+    const blocked = e.result === 'blocked'; hands.impact(u.side, blocked); boxer.hit({ kind: u.kind, zone: u.zone, x, power, blocked }); if (blocked) boxer.s.cover.x = Math.max(boxer.s.cover.x, .9);
+    sound.play(blocked ? 'block' : u.zone, .45 + power * .75, u.side === 'L' ? -.15 : .15, blocked ? 1 : 1.08 - power * .16); if (!blocked && power > .3) { stop = .03 + power * .045; kick.z -= .02 * power; }
+    if (blocked) remark('blocked', 1.3); else if (e.open) remark('open'); else if (u.zone === 'body') remark('body'); else if (power > .6) remark('strong');
+  } else if (e.type === 'hit') {
+    const s = e.s, d = s.side === 'L' ? 1 : -1; // το αριστερό του χέρι έρχεται από τα δεξιά σου
+    if (e.result === 'miss') { sound.whoosh(.5, d * .6, .2); remark('dodge'); return; }
+    if (e.result === 'blocked') { sound.play('block', .8, d * .3); hands.knock(.7); kick.z += .03; remark('guard', 1.2); return; }
+    sound.play(s.zone, 1, d * .3, .92); flash = 1; daze = Math.min(1, daze + e.dmg / 26); hands.knock(1);
+    const k = e.dmg / 12; if (s.kind === 'hook') { kick.r += d * .16 * k; kick.x += -d * .07 * k; } else if (s.kind === 'upper') kick.y += .13 * k; else { kick.y += .06 * k; kick.z += .07 * k; } navigator.vibrate?.(40); remark('hurt');
+  } else if (e.type === 'down') { cinema.film.show('blank'); if (e.who === 'rival') { boxer.s.down.to = 1; boxer.strike = null; sound.play('body', .7, 0, .7); } else { daze = 1; say(e.final ? '' : SAY.riseHint, 9); } }
+  else if (e.type === 'count') { cinema.film.show('card', String(e.n)); sound.tick(); if (e.who === 'player' && !(f.p.downs >= 2)) say(SAY.riseHint, 1.4); }
+  else if (e.type === 'up') { cinema.film.show('blank'); if (e.who === 'rival') { boxer.s.down.to = 0; say(SAY.rivalUp); } else say(SAY.playerUp); }
+}
+function finish() {
+  const f = fight, win = f.winner === 'player', [a, b] = VERDICT[(win ? 'win' : 'lose') + (f.ko ? 'Ko' : '')]; sound.bell(3); cinema.film.show('card', 'ΤΕΛΟΣ'); manual.active = false; mode = 'over'; if (win && f.ko) boxer.s.down.to = 1; else if (!win) boxer.low = -.6;
+  $('verdict').textContent = a; $('verdictText').textContent = b; const pct = f.p.thrown ? Math.round(100 * f.p.landed / f.p.thrown) : 0;
+  $('credits').innerHTML = [`Γροθιές που βρήκαν: <b>${f.p.landed} από ${f.p.thrown}</b> (${pct}%)`, `Αποφυγές: <b>${f.p.dodged}</b>, στα γάντια: <b>${f.p.blocked}</b>`, f.best ? `Η καλύτερη: <b>${punchName(f.best)}</b>` : ''].filter(Boolean).map((x) => `<li>${x}</li>`).join('');
+  setTimeout(() => mode === 'over' && screen_('over'), 1800);
+}
+
+// ---------- Κάθε καρέ ----------
+let last = performance.now(), dot = 0;
+function frame(now) {
+  requestAnimationFrame(frame); const real = Math.min(.1, Math.max(.001, (now - last) / 1000)); last = now; watchSpeed(real); tick(real);
+}
+function tick(real) {
+  let dt = Math.min(real, .05); if (stop > 0) { stop -= dt; dt *= .12; }
+  const m = me();
+  if (fight && mode !== 'menu') {
+    if (input === 'cam' && lostAt && performance.now() - lostAt > 700 && fight.phase === 'round') { say(SAY.lost, .3); } // το ρολόι περιμένει όσο λείπεις
+    else for (const e of fight.update(dt, m)) onEvent(e);
+    const c = fight, t = Math.max(0, Math.ceil(c.phase === 'round' || c.phase === 'rest' ? c.t : c.phase === 'count' ? c.left : FIGHT.round)); $('clock').textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+    if (c.phase === 'countdown') { const n = String(Math.max(1, Math.ceil(c.t))); if (cinema.film.text !== n) { cinema.film.show('leader', n); sound.tick(); } }
+    if (boxer) { boxer.fatigue = c.rivalTired; boxer.s.cover.to = c.r.cover > 0 && !boxer.strike ? 1 : 0; skinMat.userData.u.uSweat.value = .25 + .75 * clamp(c.progress * .8 + c.rivalTired * .5); }
+    burn += ((c.phase === 'count' && c.who === 'player' ? 1 : (1 - c.p.hp / FIGHT.player.hp) ** 1.5 * .8) - burn) * Math.min(1, dt * 4);
+    if (tracker.running && tracker.stats.light < .13 && c.phase === 'countdown') say(SAY.dim, .4);
+  } else burn += -burn * dt * 3;
+  if (subFor > 0 && (subFor -= real) <= 0) $('sub').textContent = '';
+
+  // Κάμερα: τα μάτια σου
+  const track = input === 'cam' && moves.tracked ? { L: moves.handAt('L'), R: moves.handAt('R') } : null, menu = mode === 'menu' || mode === 'keys', down = fight?.phase === 'count' && fight.who === 'player' ? 1 : 0;
+  const k = 1 - Math.exp(-real * (input === 'cam' ? 40 : 15)); look.x += (m.head.x - look.x) * k; look.y += (m.head.y - look.y) * k; look.d = (look.d ?? 0) + (down - (look.d ?? 0)) * Math.min(1, dt * 5);
+  for (const q in kick) kick[q] *= Math.exp(-dt * 7); daze = Math.max(0, daze - dt * .55); flash *= Math.exp(-dt * 14); dot += dt;
+  const sway = Math.sin(dot * 1.5) * .006; cam.position.set(EYE.x - look.x * .27 + kick.x + sway, EYE.y + look.y * .30 + kick.y * .4 + Math.sin(dot * 4.6) * .004 - look.d * .75, EYE.z + kick.z + look.d * .2 + (menu ? .55 : 0));
+  const tx = (boxer?.head.x ?? 0) * .35, ty = 1.50 + (menu ? -.12 : 0) + look.d * .1; cam.rotation.set(Math.atan2(ty - cam.position.y, cam.position.z) * .75 + kick.y + (menu ? .02 : 0), Math.atan2(cam.position.x - tx, cam.position.z) * .72 + kick.x * .6 + (menu && innerWidth > innerHeight ? .30 : 0), look.x * .13 + kick.r + daze * .02 * Math.sin(dot * 2.4));
+  cam.updateMatrixWorld();
+  if (boxer) {
+    boxer.update(dt); const d = cam.position.clone().sub(boxer.root.localToWorld(boxer.head.clone())); eyeMat.userData.u.uX.value = clamp(d.x / d.length() * .5, -.35, .35); eyeMat.userData.u.uY.value = clamp((d.y + .02) / d.length() * .5 - .06, -.25, .25);
+    hands.update(real, track, m.guard, (fight?.p.breath ?? 100) / 100); for (const s of 'LR') { for (const o of ['g', 'a', 'b', 'j']) hands.h[s][o].visible = !menu; }
+  }
+  cinema.flicker = daze * .5; cinema.update(dt); sound.daze(clamp(daze * .8 + (down ? .5 : 0)));
+  const u = picture.m.uniforms; u.burn.value = burn; u.flash.value = flash; u.daze.value = clamp(daze); picture.render(scene, cam, real);
+}
+requestAnimationFrame(frame);
+
+// ---------- Ρυθμίσεις ----------
+$('gear').onclick = () => { const p = $('panel'); p.hidden = !p.hidden; $('gear').setAttribute('aria-expanded', !p.hidden); };
+const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* ιδιωτική περιήγηση */ } } };
+const setSense = (v) => { moves.sense = v; $('sense').value = v; $('senseOut').textContent = v > 1.05 ? 'υψηλή' : v < .95 ? 'χαμηλή' : 'κανονική'; }; setSense(clamp(+(store.get('sense') ?? 1) || 1, .6, 1.6));
+$('sense').oninput = (e) => { setSense(+e.target.value); store.set('sense', e.target.value); };
+$('meter').onchange = (e) => { for (const i of ['stats', 'save', 'saveNote']) $(i).hidden = !e.target.checked; };
+setInterval(() => {
+  if ($('stats').hidden || $('panel').hidden) return; const s = tracker.stats, h = moves.hands;
+  $('stats').textContent = [`Εικόνα: ${fpsAvg.toFixed(0)} καρέ, ποιότητα ${QUALITY.steps.length - level} από ${QUALITY.steps.length}`, tracker.running ? `Κάμερα: ${s.fps.toFixed(0)} καρέ, αναγνώριση ${s.ms.toFixed(0)} ms (${s.on})` : 'Κάμερα: κλειστή', s.delay !== null ? `Από το καρέ της κάμερας ως τη θέση των χεριών: ${s.delay.toFixed(0)} ms` : '', tracker.running ? `Φως: ${((s.light ?? 0) * 100).toFixed(0)}%, ταχύτητα χεριών ${h.L.speed.toFixed(1)} / ${h.R.speed.toFixed(1)}` : '', s.error ? `Σφάλμα: ${s.error}` : ''].filter(Boolean).join('\n');
+}, 250);
+$('save').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ aspect: tracker.aspect, headTop: moves.headTop, frames: log })], { type: 'application/json' })); a.download = 'kiniseis.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
+
+// Για τις δοκιμές (tools/)
+window.__game = { THREE, scene, cam, cinema, moves, tracker, tick, renderer, say, get boxer() { return boxer; }, get hands() { return hands; }, get fight() { return fight; }, set fight(f) { fight = f; }, startFight, playerPunch, get level() { return level; }, get fps() { return fpsAvg; }, lagLog, coreReady, trackReady, set input(v) { input = v; }, set mode(v) { mode = v; } };

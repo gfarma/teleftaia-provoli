@@ -1,0 +1,19 @@
+<!doctype html><meta charset="utf8"><body>extract<script type="module">
+// Βγάζει τις αρθρώσεις από ακατέργαστα καρέ rgba. Το καλεί το tools/extract.mjs.
+const base = new URL('/', location).href;
+const buf = async (u) => (await fetch(u)).arrayBuffer();
+window.run = async (url, fps, poses, W, H) => {
+  const w = new Worker('/src/input/pose-worker.js', { type: 'module' });
+  const ask = (m, tr = []) => new Promise((ok, no) => { w.onmessage = ({ data }) => data.t === 'error' ? no(new Error(data.message)) : ok(data); w.postMessage(m, tr); });
+  const { on } = await ask({ t: 'load', base, wasm: await buf('/vendor/vision_wasm_module_internal.wasm'), model: await buf('/models/pose_landmarker_lite.task'), poses });
+  const raw = await buf(url), n = raw.byteLength / (W * H * 4), frames = []; let ms = 0;
+  for (let i = 0; i < n; i++) {
+    const t = (i * 1000) / fps, img = new ImageData(new Uint8ClampedArray(raw, i * W * H * 4, W * H * 4).slice(), W, H);
+    const r = await ask({ t: 'frame', img, ts: t + 10 }, [img.data.buffer]);
+    ms += r.ms;
+    frames.push({ t: Math.round(t), p: r.pts ? Array.from(r.pts, (x) => +x.toFixed(4)) : null });
+  }
+  w.terminate();
+  return { on, aspect: W / H, ms: ms / n, frames };
+};
+</script>
