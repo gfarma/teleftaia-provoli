@@ -1,13 +1,13 @@
-// Το σώμα του πυγμάχου: σκελετός που κινείται με στόχους χεριών και ποδιών, όχι με έτοιμα animation.
+// Το σώμα του πυγμάχου. Η βάση είναι κινήσεις αληθινού ανθρώπου (motion.js). Από πάνω μπαίνει μόνο ό,τι είναι ζωντανό: στόχος, χτυπήματα, κούραση.
 // Χώρος: κοιτά προς +Z, το αριστερό του χέρι είναι στο +X, τα πόδια στο y = 0.
 import * as THREE from 'three';
 import { STRIKES } from '../tuning.js';
+import { Motion, AT } from './motion.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const Q = () => new THREE.Quaternion();
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 export const ease = (t) => { t = clamp(t); return t * t * (3 - 2 * t); };
-const out3 = (t) => 1 - (1 - clamp(t)) ** 3;
 
 export class Spring { // μία τιμή που γυρίζει στο μηδέν ή ακολουθεί στόχο, με βάρος
   constructor(freq = 3, damp = 0.5) { this.k = (freq * 2 * Math.PI) ** 2; this.c = 2 * damp * freq * 2 * Math.PI; this.x = 0; this.v = 0; this.to = 0; }
@@ -16,18 +16,6 @@ export class Spring { // μία τιμή που γυρίζει στο μηδέν
     return this.x;
   }
 }
-
-const GUARD = { L: V(0.165, 1.255, 0.38), R: V(-0.15, 1.285, 0.25) };
-const YAW = -0.48; // αριστερός ώμος μπροστά
-const FEET = { L: V(0.13, 0.085, 0.20), R: V(-0.17, 0.085, -0.20) };
-
-// Κάθε γροθιά: τράβηγμα (w), στόχος (t), σημείο καμπής (m), και τι κάνει ο κορμός.
-export const SHAPES = {
-  jab:   { w: V(0.02, -0.03, -0.09), t: V(0.0, 1.53, 1.05), m: V(0.06, 1.47, 0.7), yaw: -0.32, windYaw: 0.10, pitch: 0.05, step: 0.10, elbow: V(0.6, -1, 0), pron: 1 },
-  cross: { w: V(-0.06, -0.05, -0.14), t: V(0.0, 1.52, 1.0), m: V(-0.10, 1.46, 0.6), yaw: 1.0, windYaw: -0.22, pitch: 0.12, step: 0.10, elbow: V(0.7, -1, 0), pron: 1 },
-  hook:  { w: V(0.20, -0.08, -0.12), t: V(-0.03, 1.52, 0.66), m: V(0.52, 1.50, 0.60), yaw: 0.55, windYaw: -0.38, pitch: 0.04, step: 0.05, elbow: V(1, 0.15, -0.2), pron: 0.6 },
-  upper: { w: V(0.05, -0.36, -0.10), t: V(0.0, 1.56, 0.66), m: V(0.03, 1.05, 0.62), yaw: 0.6, windYaw: -0.25, pitch: -0.08, step: 0.05, elbow: V(0.35, -1, 0), pron: -0.7 },
-};
 
 const _m = new THREE.Matrix4(), _a = V(), _b = V(), _c = V();
 function basis(dir, pole, out) { // πλαίσιο με y = dir και z όσο γίνεται προς pole
@@ -38,7 +26,8 @@ function basis(dir, pole, out) { // πλαίσιο με y = dir και z όσο 
 }
 
 export class Boxer {
-  constructor(gltf, gloveMesh) {
+  constructor(gltf, gloveMesh, library) {
+    this.lib = library;
     this.root = new THREE.Group();
     this.model = gltf; this.root.add(gltf);
     this.bones = {}; this.rest = {};
@@ -64,128 +53,106 @@ export class Boxer {
       const g = new THREE.Group(), mesh = gloveMesh.clone(); g.add(mesh); if (s === 'R') g.scale.x = -1;
       mesh.castShadow = true; mesh.frustumCulled = false; this.root.add(g); this.gloves[s] = g;
     }
-    this.world = {}; this.t = Math.random() * 9;
-    this.hand = { L: GUARD.L.clone(), R: GUARD.R.clone() };
-    this.strike = null; this.fatigue = 0; this.guardUp = 0; this.low = 0; this.sway = 1;
+    this.world = {}; this.t = 0; this.motion = new Motion(library); this.strike = null; this.fatigue = 0; this.low = 0; this.sway = 1; this.shift = 0; this.feet = { L: V(), R: V() }; this.step = { L: null, R: null };
+    this.footRest = {}; for (const s of 'LR') this.footRest[s] = V(0, -.065, .148).normalize();
+    this.clavRest = { L: V(1, .1, 0).normalize(), R: V(-1, .1, 0).normalize() };
     const sp = (f, d) => new Spring(f, d);
-    // Χτυπήματα που δέχεται: κεφάλι (yaw, pitch, roll), κορμός, και θέση ολόκληρου του σώματος.
-    this.s = { hy: sp(2.6, .38), hp: sp(2.8, .38), hr: sp(2.6, .38), ty: sp(2.0, .5), tp: sp(2.2, .5), px: sp(1.4, .8), pz: sp(1.2, .85), lean: sp(2.4, .85), duck: sp(2.4, .85), down: sp(.75, 1), cover: sp(3, .9), knee: sp(2.2, .6), gape: sp(3, .7) };
-    this.head = V(0, 1.55, 0.05); this.update(0);
+    // Χτυπήματα που δέχεται. Το κεφάλι φεύγει πρώτο και γρήγορα, ο κορμός ακολουθεί, τα πόδια τελευταία. Χωρίς κούνημα σαν ελατήριο.
+    this.s = { hy: sp(2.3, .72), hp: sp(2.4, .72), hr: sp(2.2, .70), ty: sp(1.6, .80), tp: sp(1.7, .80), tr: sp(1.5, .8), px: sp(1.1, .95), pz: sp(1.0, .95), lean: sp(1.9, .85), duck: sp(2.2, .9), down: sp(.8, 1), cover: sp(3.2, .9), knee: sp(1.7, .75), gape: sp(3, .8), drop: sp(1.8, .9) };
+    this.head = V(0, 1.55, .15); this.hand = { L: V(), R: V() }; this.update(0);
   }
 
-  // kind: jab, cross, hook, upper. side: 'L' ή 'R'. zone: 'head' ή 'body'
+  // kind: jab, cross, hook, upper. T: πόσο κρατά η προειδοποίηση, το χτύπημα και η επιστροφή μέσα στο παιχνίδι.
   throw(kind, side, zone = 'head', speed = 1, T = STRIKES[kind]) {
-    this.strike = { kind, side, zone, t: 0, speed, shape: SHAPES[kind], T, from: this.hand[side].clone(), landed: false };
-    return this.strike;
+    const own = this.lib.find({ type: 'strike', kind, side, zone }).length, clip = this.motion.pick({ type: 'strike', kind, side, zone: own ? zone : 'head' }), launch = .20;
+    const lead = Math.min(clip.contact, launch + T.wind * 1.15);
+    this.motion.play(clip, clip.contact - lead, .20);
+    return this.strike = { kind, side, zone, t: 0, speed, T, clip, lead, launch, lowered: !own && zone === 'body', end: T.wind + T.hit + Math.min(clip.len - clip.contact, T.back) };
   }
   get busy() { return !!this.strike; }
+  // Αποφεύγει: σκύβει όπως ο άνθρωπος στην καταγραφή.
+  evade(x) { this.strike = null; this.motion.play(this.motion.pick({ type: 'evade' }), .30, .16); this.s.lean.v += x * 7; }
+  relax(span = .3) { this.strike = null; this.motion.idle(span); }
 
   // Δέχεται χτύπημα. x: από πού (−1 έως 1, +1 = η αριστερή του πλευρά), power 0..1.
   hit({ kind, zone, x, power, blocked }) {
     const s = this.s, k = (blocked ? 0.25 : 1) * (0.35 + power);
-    if (zone === 'body') { s.tp.v += 5.5 * k; s.pz.v -= 1.0 * k; s.knee.v += 2.5 * k; s.hp.v += 3 * k; if (!blocked) s.gape.v += 9 * k; return; }
-    if (kind === 'hook') { s.hy.v -= x * 17 * k; s.hr.v -= x * -6 * k; s.ty.v -= x * 4 * k; s.px.v -= x * 0.8 * k; }
-    else if (kind === 'upper') { s.hp.v -= 17 * k; s.tp.v -= 3 * k; s.pz.v -= 0.7 * k; }
-    else { s.hp.v -= 12 * k; s.hy.v -= x * 6 * k; s.tp.v -= 2.6 * k; s.pz.v -= 1.1 * k; s.hr.v += x * 3 * k; }
-    if (!blocked) s.gape.v += 6 * k;
+    if (zone === 'body') { s.tp.v += 6.5 * k; s.drop.v += 2.6 * k; s.pz.v -= 1.0 * k; s.knee.v += 3.4 * k; s.hp.v += 3 * k; if (!blocked) s.gape.v += 9 * k; return; }
+    if (kind === 'hook') { s.hy.v -= x * 21 * k; s.hr.v -= x * -6 * k; s.ty.v -= x * 6 * k; s.tr.v += x * 2.2 * k; s.px.v -= x * 0.8 * k; }
+    else if (kind === 'upper') { s.hp.v -= 19 * k; s.tp.v -= 4.5 * k; s.pz.v -= 0.7 * k; }
+    else { s.hp.v -= 15 * k; s.hy.v -= x * 6 * k; s.tp.v -= 3.6 * k; s.pz.v -= 1.1 * k; s.hr.v += x * 3 * k; }
+    if (!blocked) { s.gape.v += 6 * k; s.knee.v += 1.8 * k * power; }
   }
 
-  // Πού βρίσκεται η γροθιά του σε κάθε στιγμή, και πόσο στρίβει το σώμα.
-  #attack(dt) {
-    const a = this.strike; if (!a) return null;
-    a.t += dt * a.speed;
-    const { wind, hit, back } = a.T, sh = a.shape, m = a.side === 'L' ? 1 : -1;
-    const flip = (a.kind === 'hook' || a.kind === 'upper') ? m : 1; // τα σχήματα τους γράφτηκαν για αριστερό χέρι
-    const lead = a.kind === 'jab' ? 1 : a.kind === 'cross' ? 1 : flip;
-    const low = a.zone === 'body' ? 1 : 0;
-    const g = GUARD[a.side], drawn = V(g.x + sh.w.x * flip, g.y + sh.w.y - low * .1, g.z + sh.w.z);
-    const target = V(sh.t.x * flip + (a.aim?.x ?? 0), sh.t.y - low * .36 + (a.aim?.y ?? 0), sh.t.z + (a.aim?.z ?? 0)), mid = V(sh.m.x * flip, sh.m.y - low * .3, sh.m.z);
-    const yawHit = a.kind === 'hook' || a.kind === 'upper' ? -sh.yaw * m : sh.yaw, yawWind = a.kind === 'hook' || a.kind === 'upper' ? -sh.windYaw * m : sh.windYaw;
-    let p, w = 0, h = 0;
-    if (a.t < wind) { w = ease(a.t / wind); p = a.from.clone().lerp(drawn, w); }
-    else if (a.t < wind + hit) {
-      const u = out3((a.t - wind) / hit); h = u; w = 1 - u;
-      p = drawn.clone().multiplyScalar((1 - u) ** 2).addScaledVector(mid, 2 * u * (1 - u)).addScaledVector(target, u * u);
-    } else {
-      const u = ease((a.t - wind - hit) / back); h = 1 - u;
-      p = target.clone().lerp(g, u); p.y -= Math.sin(u * Math.PI) * .05;
-      if (u >= 1) { this.strike = null; }
-    }
-    a.phase = a.t < wind ? 'wind' : a.t < wind + hit ? 'hit' : 'back';
-    return { side: a.side, p, yaw: yawWind * w + yawHit * h, pitch: sh.pitch * h, step: sh.step * h - .03 * w, elbow: sh.elbow, pron: sh.pron, amt: Math.max(w * .5, h), drop: low * .16 * Math.max(w, h), lead };
+  // Από τον χρόνο του παιχνιδιού στον χρόνο της καταγραφής: το φόρτωμα απλώνεται για να προλαβαίνεις να το δεις, το χτύπημα τρέχει κανονικά.
+  #strikeTime(a) {
+    const { wind, hit } = a.T, c = a.clip.contact, from = c - a.lead, go = c - a.launch;
+    return a.t < wind ? from + (go - from) * (a.t / wind) : a.t < wind + hit ? go + a.launch * ((a.t - wind) / hit) : c + (a.t - wind - hit);
   }
 
   update(dt) {
-    this.t += dt;
-    const s = this.s, t = this.t, f = this.fatigue; for (const k in s) s[k].step(dt);
-    const A = this.#attack(dt), B = this.bones, R = this.rest, W = this.world;
-    const br = Math.sin(t * (2.1 + f * 1.6)), live = this.sway * (1 - s.down.x);
-    const bob = Math.sin(t * 4.6) * .011 * live * (1 - f * .4), swayX = Math.sin(t * 1.25) * .035 * live + Math.sin(t * .53 + 1) * .02 * live, swayZ = Math.sin(t * .9 + 2) * .03 * live;
-    const down = s.down.x, lean = s.lean.x, duck = s.duck.x;
-    const pel = V(swayX + lean * .16 + s.px.x, .94 - .075 - f * .02 + bob - duck * .22 - Math.max(0, s.knee.x) * .1 - (A?.drop ?? 0) - down * .50, .0 + swayZ + s.pz.x + (A?.step ?? 0) - duck * .04 - down * .05);
-    const e = new THREE.Euler();
-    const yaw = YAW + (A?.yaw ?? 0) + s.ty.x, pitch = .10 + f * .10 + (A?.pitch ?? 0) + s.tp.x + duck * .42 + down * .75, roll = -lean * .40 + Math.sin(t * 1.25) * -.02;
-    const qH = Q().setFromEuler(e.set(pitch * .25, YAW * .8 + (A?.yaw ?? 0) * .55 + s.ty.x * .4, roll * .3, 'YXZ'));
-    const qS = Q().setFromEuler(e.set(pitch * .6 + br * .006, YAW * .9 + (A?.yaw ?? 0) * .8 + s.ty.x * .7, roll * .65, 'YXZ'));
-    const qC = Q().setFromEuler(e.set(pitch + br * (.014 + f * .02), yaw, roll, 'YXZ'));
-    const look = -.02 + swayX * -.4;
-    const qHead = Q().setFromEuler(e.set(.13 + s.hp.x + f * .10 + down * .5 - duck * .12, look + s.hy.x + (A?.yaw ?? 0) * .08, s.hr.x + roll * .5, 'YXZ'));
-    const qN = Q().slerpQuaternions(qC, qHead, .5);
+    this.t += dt; const s = this.s, t = this.t, f = this.fatigue; for (const k in s) s[k].step(dt); const M = this.motion, B = this.bones, R = this.rest, W = this.world;
+    const down = clamp(s.down.x), a = this.strike; let aim = 0, step = 0;
+    if (a) {
+      a.t += dt * a.speed; const { wind, hit, back } = a.T, c = wind + hit; a.phase = a.t < wind ? 'wind' : a.t < c ? 'hit' : 'back'; if (M.clip === a.clip) M.t = this.#strikeTime(a) - dt;
+      aim = a.t < c ? ease((a.t - c + .17) / .17) : 1 - ease((a.t - c - .03) / .2); step = a.t < c ? ease(a.t / c * 1.1) : 1 - ease((a.t - c) / (back + .15));
+      if (a.t >= a.end && M.clip === a.clip) M.idle(.36); if (a.t >= c + back) this.strike = null;
+    }
+    const p = M.update(dt, a ? 1 : (1 - f * .22) * (1 - down * .9)), v = (i) => V(p[i], p[i + 1], p[i + 2]), q4 = (i) => Q().set(p[i], p[i + 1], p[i + 2], p[i + 3]), e = new THREE.Euler();
+    // Πόσο πρέπει να πατήσει μπροστά ώστε η γροθιά να φτάνει: το μετρά στην ίδια την καταγραφή.
+    const want = a?.aim ? a.aim.z - .215 : 0; if (a && a.reachZ === undefined) { const z = new Float64Array(this.lib.w); this.lib.sample(a.clip, a.clip.contact, z); const o = AT[a.side], b = this.lib.sample(a.clip, a.clip.contact - a.lead, new Float64Array(this.lib.w)); a.reachZ = p[2] + z[2] - b[2] + z[AT.head + 2] + z[o.sh + 2] + z[o.up + 2] * this.arm[0] + z[o.fore + 2] * this.arm[1]; }
+    const lunge = a?.aim ? clamp(want - a.reachZ, -.15, .42) * step : 0, tired = f * .05, wob = this.low > 0 ? this.low : 0;
+    const lean = s.lean.x, duck = s.duck.x, br = Math.sin(t * (2.0 + f * 2.2)) * (.012 + f * .02);
+    // Τα πολύ βαθιά σκυψίματα της καταγραφής τον έκρυβαν πίσω από τα γάντια του παίκτη.
+    const pel = v(AT.hip); if (pel.y < .74) pel.y = .74 + (pel.y - .74) * .4; pel.y += .055 - f * .015 - Math.max(0, s.knee.x) * .13 - Math.max(0, s.drop.x) * .05 - duck * .24 - (a?.lowered ? .17 * step : 0) - down * .44 - wob * (.05 + .03 * Math.sin(t * 7)); pel.x += s.px.x + lean * .17 + wob * .06 * Math.sin(t * 3.1); pel.z += s.pz.x + lunge - down * .06 - duck * .03;
+    const add = (q, x, y, z) => Q().setFromEuler(e.set(x, y, z, 'YXZ')).multiply(q);
+    const px = s.tp.x + duck * .40 + down * .62 + tired + (a?.lowered ? .20 * step : 0), rz = -lean * .42 + s.tr.x + wob * .10 * Math.sin(t * 3.1 + .6);
+    const qH = add(q4(AT.qHip), px * .30, s.ty.x * .35, rz * .35), qC = add(q4(AT.qChest), px + br, s.ty.x, rz), qS = Q().slerpQuaternions(qH, qC, .5);
+    // Το βλέμμα μένει πάνω σου όσο κουνιέται το σώμα.
+    const h0 = q4(AT.qHead), look = Q().setFromEuler(e.set(.10, (a?.aim?.x ?? 0) * .3 - pel.x * .4, 0, 'YXZ')), qHead = add(h0.slerp(look, .62), s.hp.x + tired + down * .55 + px * .25, s.hy.x, s.hr.x + rz * .45), qN = Q().slerpQuaternions(qC, qHead, .5);
 
-    const P = {}; // θέσεις αρθρώσεων
-    const place = (n, q, parent) => {
-      const r = R[n]; W[n] = q.clone().multiply(r.q);
-      if (!parent) P[n] = pel.clone();
-      else P[n] = P[parent].clone().add(V().subVectors(r.p, R[parent].p).applyQuaternion(W[parent].clone().multiply(Q().copy(R[parent].q).invert())));
-    };
-    place('hips', qH); place('spine', qS, 'hips'); place('chest', qC, 'spine'); place('neck', qN, 'chest'); place('head', qHead, 'neck');
-    this.head.copy(P.head).add(V(0, .07, .06).applyQuaternion(qHead));
-    const hx = this.head.x, hy = this.head.y - 1.50, hz = this.head.z - .10;
+    const P = {}, inv = (n) => Q().copy(R[n].q).invert(), place = (n, q, parent) => { W[n] = q.clone().multiply(R[n].q); P[n] = parent ? P[parent].clone().add(V().subVectors(R[n].p, R[parent].p).applyQuaternion(W[parent].clone().multiply(inv(parent)))) : pel.clone(); };
+    place('hips', qH); place('spine', qS, 'hips'); place('chest', qC, 'spine'); place('neck', qN, 'chest'); place('head', qHead, 'neck'); this.head.copy(P.head).add(V(0, .07, .06).applyQuaternion(qHead));
+    const extra = qC.clone().multiply(q4(AT.qChest).invert()); // ό,τι προστέθηκε στον κορμό το ακολουθούν και τα χέρια
 
     for (const side of 'LR') {
-      const m = side === 'L' ? 1 : -1, g = GUARD[side], c = Math.max(this.guardUp, s.cover.x);
-      const tgt = V(g.x + hx * .85, g.y + hy * .8 - f * .13 - this.low * .2 + Math.sin(t * 2.3 + m) * .010 + Math.sin(t * 4.6) * .008, g.z + hz * .8 + Math.sin(t * 1.7 + m) * .014);
-      tgt.lerp(V(m * .068 + hx, 1.44 + hy, .235 + hz), clamp(c)); tgt.y -= down * .5;
-      let el = V(m * .55, -1, -.25), pron = .15, amt = 0;
-      if (A && A.side === side) { tgt.lerp(A.p, 1); el.lerp(V(A.elbow.x * m, A.elbow.y, A.elbow.z), A.amt); pron = pron + (A.pron - pron) * A.amt; amt = A.amt; }
-      if (this.free?.[side]) { tgt.lerp(this.free[side], this.free.w); }
-      this.hand[side].copy(tgt);
-      // Ώμος: η κλείδα πάει λίγο προς τα εκεί που απλώνεται το χέρι.
-      const cl = 'clavicle' + side; place(cl, qC, 'chest');
-      const sh0 = P[cl].clone().add(V().subVectors(R['upperarm' + side].p, R[cl].p).applyQuaternion(qC));
-      const reach = clamp((sh0.distanceTo(tgt) - .34) / .2);
-      const fwd = V().subVectors(tgt, sh0).normalize();
-      const from = V().subVectors(sh0, P[cl]).normalize(), qc = Q().setFromUnitVectors(from, from.clone().lerp(fwd, reach * .42).normalize());
-      place(cl, qc.multiply(qC), 'chest');
-      const S = P[cl].clone().add(V().subVectors(R['upperarm' + side].p, R[cl].p).applyQuaternion(W[cl].clone().multiply(Q().copy(R[cl].q).invert())));
-      // Το χέρι φτάνει στο κέντρο του γαντιού, άρα ο καρπός μένει πίσω.
-      const dirG = V().subVectors(tgt, S).normalize(), wrist = tgt.clone().addScaledVector(dirG, -.10 * amt);
-      const [E, Wr] = twoBone(S, wrist, this.arm[0], this.arm[1], el);
-      const bend = V().addVectors(S, Wr).multiplyScalar(-.5).add(E);
-      if (bend.lengthSq() < 1e-6) bend.copy(el);
-      this.#aim('upperarm' + side, V().subVectors(E, S), bend); this.#aim('forearm' + side, V().subVectors(Wr, E), bend);
-      W['hand' + side] = W['forearm' + side].clone().multiply(Q().copy(R['forearm' + side].q).invert()).multiply(R['hand' + side].q);
-      const G = this.gloves[side], dir = V().subVectors(Wr, E).normalize();
-      const back = V(m, 0, .15).multiplyScalar(1 - Math.abs(pron)).add(V(0, 1, 0).multiplyScalar(pron)); // ράχη του χεριού
-      const x = V().crossVectors(back, dir.clone().negate()).normalize(), y = V().crossVectors(dir.clone().negate(), x);
-      G.quaternion.setFromRotationMatrix(_m.makeBasis(x, y, dir.clone().negate())); G.position.copy(Wr).addScaledVector(dir, .012);
-      P['hand' + side] = Wr;
+      const m = side === 'L' ? 1 : -1, I = AT[side], cl = 'clavicle' + side, ua = 'upperarm' + side, fa = 'forearm' + side, cover = clamp(s.cover.x), mine = a?.side === side;
+      place(cl, qC, 'chest'); const flat = this.clavRest[side].clone().applyQuaternion(q4(AT.qChest)), real = v(I.clav), qc = Q().slerp(Q().setFromUnitVectors(flat, real), .7);
+      place(cl, extra.clone().multiply(qc).multiply(extra.clone().invert()).multiply(qC), 'chest');
+      const S = P[cl].clone().add(V().subVectors(R[ua].p, R[cl].p).applyQuaternion(W[cl].clone().multiply(inv(cl)))), up = v(I.up).applyQuaternion(extra), fo = v(I.fore).applyQuaternion(extra);
+      const elbow = S.clone().addScaledVector(up, this.arm[0]), wr = elbow.clone().addScaledVector(fo, this.arm[1]), pole = elbow.clone().sub(S.clone().add(wr).multiplyScalar(.5)); if (pole.lengthSq() < 1e-4) pole.set(m * .4, -1, -.2);
+      const hold = 1 - down; wr.y -= (f * .10 + Math.max(0, s.drop.x) * .06 + wob * .22) * hold * (mine ? 1 - aim : 1);
+      // Μαζεμένος: γάντια στο πρόσωπο, αγκώνες κλειστοί.
+      if (cover > .01) { wr.lerp(V(m * .075, -.075, .165).applyQuaternion(qHead).add(this.head), cover * (mine ? 0 : 1)); pole.lerp(V(m * .25, -.5, .1), cover); }
+      if (down > .01) wr.lerp(side === 'L' ? V(.17, .52, .30).add(V(pel.x, 0, pel.z)) : V(-.24, .16, .36).add(V(pel.x, 0, pel.z)), down);
+      if (mine && a.aim && aim > 0) wr.lerp(V(a.aim.x + m * (a.kind === 'hook' ? .07 : .02), a.aim.y - (a.zone === 'body' ? .40 : .02) - (a.kind === 'upper' ? .07 : 0), want), aim);
+      else { const o = wr.clone().addScaledVector(fo, .10).sub(this.head), d = o.length(); if (d < .185) wr.addScaledVector(o.divideScalar(Math.max(d, .01)), .185 - d); } // το γάντι δεν μπαίνει στο πρόσωπο
+      this.hand[side].copy(wr);
+      const [E, Wr] = twoBone(S, wr, this.arm[0], this.arm[1], pole), bend = V().addVectors(S, Wr).multiplyScalar(-.5).add(E); if (bend.lengthSq() < 1e-5) bend.copy(pole);
+      this.#aim(ua, V().subVectors(E, S), bend); this.#aim(fa, V().subVectors(Wr, E), bend); W['hand' + side] = W[fa].clone().multiply(inv(fa)).multiply(R['hand' + side].q); P['hand' + side] = Wr;
+      // Η παλάμη γυρίζει προς τα κάτω όσο τεντώνεται το χέρι στην ευθεία, κοιτά εσένα στο άπερκατ, μένει κάθετη στη στάση.
+      const G = this.gloves[side], dir = V().subVectors(Wr, E).normalize(), open = clamp((S.distanceTo(Wr) / (this.arm[0] + this.arm[1]) - .55) / .4), turn = mine && a.kind === 'upper' ? -.75 : mine && a.kind === 'hook' ? .35 + .4 * open : .12 + .88 * open * clamp(dir.z * 1.5), z = dir.clone().negate();
+      const back = V(m, 0, .15).multiplyScalar(1 - Math.abs(turn)).add(V(0, 1, 0).multiplyScalar(turn)), x = V().crossVectors(back, z).normalize(), y = V().crossVectors(z, x); G.quaternion.setFromRotationMatrix(_m.makeBasis(x, y, z)); G.position.copy(Wr).addScaledVector(dir, .012);
 
-      const th = 'thigh' + side, hip = P.hips.clone().add(V().subVectors(R[th].p, R.hips.p).applyQuaternion(qH));
-      const fo = FEET[side].clone(); fo.x += s.px.x * .8; fo.z += s.pz.x * .85 + (side === 'L' ? (A?.step ?? 0) * 1.1 : 0); fo.z -= down * (side === 'R' ? .22 : 0);
-      const heel = side === 'R' ? .045 + Math.max(0, A?.yaw ?? 0) * .05 : .012 + Math.max(0, bob); fo.y += heel;
-      const kneeOut = V(m * .28 + (side === 'R' ? -.25 : 0), 0, 1), [K, F] = twoBone(hip, fo, this.leg[0], this.leg[1], kneeOut);
-      const kb = V().addVectors(hip, F).multiplyScalar(-.5).add(K);
-      this.#aim(th, V().subVectors(K, hip), kb); this.#aim('shin' + side, V().subVectors(F, K), kb);
-      const fy = Q().setFromEuler(e.set(heel * 3.4, side === 'R' ? -.75 : -.25, 0, 'YXZ'));
-      W['foot' + side] = fy.multiply(R['foot' + side].q);
+      const th = 'thigh' + side, sn = 'shin' + side, hip = P.hips.clone().add(V().subVectors(R[th].p, R.hips.p).applyQuaternion(qH)), foot = v(I.foot);
+      // Το μπροστινό πόδι πατά πρώτο, το πίσω ακολουθεί, και στην επιστροφή αντίστροφα. Με λίγο σήκωμα, όχι σύρσιμο.
+      const lead = side === 'L', k = !a?.aim ? 0 : a.phase === 'back' ? 1 - ease((a.t - a.T.wind - a.T.hit - (lead ? .06 : 0)) / .3) : lead ? ease(a.t / (a.T.wind + a.T.hit) * 1.25) : .55 * ease((a.t - a.T.wind) / a.T.hit), go = a?.aim ? clamp(want - a.reachZ, -.15, .42) : 0;
+      foot.z += go * k + s.pz.x * .9; foot.x += s.px.x * .9; foot.y += Math.abs(go) * .22 * Math.sin(Math.PI * (lead ? k : k / .55)); if (!lead) foot.z -= down * .20; foot.y = Math.max(.085, foot.y); this.#plant(side, foot, dt);
+      const toe = v(I.toe), dirK = V(toe.x, 0, toe.z).normalize().multiplyScalar(1).add(V(m * .12, 0, .35)), [K, F] = twoBone(hip, foot, this.leg[0], this.leg[1], dirK), kb = V().addVectors(hip, F).multiplyScalar(-.5).add(K); if (kb.lengthSq() < 1e-6) kb.copy(dirK);
+      this.#aim(th, V().subVectors(K, hip), kb); this.#aim(sn, V().subVectors(F, K), kb); this.feet[side].copy(F);
+      const yaw = Math.atan2(toe.x, toe.z), len = Math.hypot(toe.x, toe.z), pitch = clamp(Math.atan2(-toe.y, len) - .30, -.10, .95), hold2 = clamp((F.y - .085) / .12 + .02, 0, 1); W['foot' + side] = Q().setFromEuler(e.set(Math.min(pitch, hold2 * 1.1), yaw - m * .30, 0, 'YXZ')).multiply(R['foot' + side].q);
     }
     B.hips.position.copy(pel).applyQuaternion(this.base);
-    for (const n in B) {
-      if (!W[n]) continue;
-      const par = B[n].parent, pw = par.isBone ? W[par.name] : Q().copy(this.base).invert();
-      B[n].quaternion.copy(pw).invert().multiply(W[n]);
-    }
+    for (const n in B) { if (!W[n]) continue; const par = B[n].parent, pw = par.isBone ? W[par.name] : Q().copy(this.base).invert(); B[n].quaternion.copy(pw).invert().multiply(W[n]); }
+  }
+  // Πόδι που πατά δεν γλιστρά: μένει καρφωμένο, και αν το σώμα απομακρυνθεί κάνει ένα μικρό βήμα.
+  #plant(side, want, dt) {
+    const o = this.step[side] ??= { at: want.clone(), from: want.clone(), t: 9, dur: .17 }, other = this.step[side === 'L' ? 'R' : 'L'], far = Math.hypot(want.x - o.at.x, want.z - o.at.z), free = !other || other.t >= other.dur;
+    if (o.t < o.dur) { o.t += dt; const u = ease(o.t / o.dur), y = want.y + Math.sin(Math.min(1, o.t / o.dur) * Math.PI) * Math.min(.055, .015 + far * .15); want.x = o.from.x + (want.x - o.from.x) * u; want.z = o.from.z + (want.z - o.from.z) * u; want.y = Math.max(want.y, y); o.at.copy(want); return; }
+    if (far > .9) { o.at.copy(want); return; } // άλλη θέση, όχι βήμα
+    if (this.motion.still[side] && far < (free ? .13 : .30)) { want.x = o.at.x; want.z = o.at.z; return; }
+    if (far > .035) { o.from.copy(o.at); o.t = 0; o.dur = clamp(.11 + far * .35, .11, .24); want.x = o.at.x; want.z = o.at.z; return; }
+    o.at.copy(want);
   }
   #aim(n, dir, pole) { this.world[n] = basis(dir, pole, Q()).multiply(this.restBasis[n]).multiply(this.rest[n].q); }
 }

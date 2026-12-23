@@ -1,7 +1,7 @@
 <!doctype html><meta charset="utf8"><script type="module">
 // Ψεύτικος παίκτης μπροστά σε ψεύτικη κάμερα. Οι κινήσεις είναι γνωστές, οι αρθρώσεις βγαίνουν από την αληθινή αναγνώριση.
 import * as THREE from 'three';
-import { Boxer } from '/src/render/boxer.js';
+import { Boxer } from '/tools/puppet.js';
 import { fetchBytes, parseModel } from '/src/render/load.js';
 const [a, b] = await Promise.all(['models/stathis.glb', 'models/glove.glb'].map(async (p) => parseModel(await fetchBytes(p))));
 let glove; b.traverse((o) => { if (o.isMesh) glove = o; });

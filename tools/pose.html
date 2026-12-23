@@ -3,15 +3,17 @@
 import * as THREE from 'three';
 import { Boxer } from '/src/render/boxer.js';
 import { fetchBytes, parseModel } from '/src/render/load.js';
+import { Library } from '/src/render/motion.js';
+const lib = new Library(await (await fetch('/moves/boxing.json')).json());
 const [a, b] = await Promise.all(['models/stathis.glb', 'models/glove.glb'].map(async (p) => parseModel(await fetchBytes(p))));
 let glove; b.traverse((o) => { if (o.isMesh) glove = o; });
 a.traverse((o) => { if (o.isMesh) o.material = new THREE.MeshStandardMaterial({ color: { Skin: 0xb98468, Shorts: 0x223355, Boots: 0x222222, Eyes: 0xffffff }[o.material.name] ?? 0x888888, roughness: .6, vertexColors: false }); });
 glove.material = new THREE.MeshStandardMaterial({ color: 0x8a1f1a, roughness: .45 });
-const boxer = new Boxer(a, glove);
+const boxer = new Boxer(a, glove, lib);
 const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); document.body.append(r.domElement); r.shadowMap.enabled = true;
 const s = new THREE.Scene(); s.background = new THREE.Color(0x6d7378); s.add(boxer.root, new THREE.HemisphereLight(0xffffff, 0x665544, 1.6));
 const l = new THREE.DirectionalLight(0xffffff, 2.4); l.position.set(2, 4, 3); s.add(l);
 const fl = new THREE.Mesh(new THREE.PlaneGeometry(6, 6).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x777777 })); s.add(fl);
 const cam = new THREE.PerspectiveCamera(40, 1, .05, 50);
-window.T = { THREE, boxer, r, s, cam, shot(w, h, px, py, pz, ly, fov = 40) { r.setSize(w, h, true); cam.aspect = w / h; cam.fov = fov; cam.position.set(px, py, pz); cam.lookAt(0, ly, 0); cam.updateProjectionMatrix(); r.render(s, cam); } };
+window.T = { THREE, lib, boxer, r, s, cam, shot(w, h, px, py, pz, ly, fov = 40) { r.setSize(w, h, true); cam.aspect = w / h; cam.fov = fov; cam.position.set(px, py, pz); cam.lookAt(0, ly, 0); cam.updateProjectionMatrix(); r.render(s, cam); } };
 </script>

@@ -22,4 +22,8 @@ npm test
 | `node tools/sim.mjs` | Ξαναφτιάχνει τα δεδομένα των δοκιμών |
 | `node tools/live.mjs` | Ολόκληρο το παιχνίδι με ψεύτικη κάμερα |
 | `node tools/shots.mjs <φάκελος>` | Φωτογραφίες από το παιχνίδι |
+| `node tools/poses.mjs <αρχείο.jpg> strike` | Φιλμ με κάθε κίνηση του αντιπάλου (`strike`, `idle`, `react`) |
+| `node tools/film.mjs <αρχείο.jpg>` | Το ίδιο από τα μάτια του παίκτη |
+| `node tools/feet.mjs` | Μετρά αν γλιστρούν τα πόδια και αν βρίσκει ο στόχος |
+| `python tools/build_moves.py <φάκελος bvh>` | Ξανακόβει τις κινήσεις από τις καταγραφές |
 | `bash tools/build_models.sh <αρχείο .blend>` | Ξαναφτιάχνει τα μοντέλα |
