@@ -16,5 +16,5 @@ export class Manual {
   }
   #touch(a, kind, low) { const s = a.x < innerWidth / 2 ? 'L' : 'R'; this.#punch(kind === 'straight' ? (s === 'L' ? 'jab' : 'cross') : kind, s, low ? 'body' : 'head', .75); }
   #punch(kind, side, zone, power) { const now = performance.now(); if (now - this.last[side] < 230) return; this.last[side] = now; this.onPunch({ id: ++this.id, kind, side, zone, power: power + Math.random() * .2 }); }
-  get state() { const h = this.held, slip = h.has('left') ? 1 : h.has('right') ? -1 : 0, duck = h.has('duck'); return { guard: h.has('guard') ? 1 : 0, slip, duck, head: { x: slip * .8, y: duck ? -.95 : 0 } }; }
+  get state() { const h = this.held, slip = h.has('left') ? 1 : h.has('right') ? -1 : 0, duck = h.has('duck'); return { guard: h.has('guard') ? 1 : 0, tight: h.has('guard') ? 1 : 0, slip, duck, head: { x: slip * .8, y: duck ? -.95 : 0 } }; }
 }

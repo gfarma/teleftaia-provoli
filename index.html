@@ -17,7 +17,8 @@
 
 <section id="menu" class="screen">
   <h1>Τελευταία <br>Προβολή</h1>
-  <p class="tag">Το σινεμά κλείνει απόψε. Εκτός αν ρίξεις κάτω τον άνθρωπο που δουλεύει τη μηχανή.</p>
+  <p class="tag">Το σινεμά κλείνει απόψε. Εκτός αν νικήσεις τους τρεις ανθρώπους που το δουλεύουν.</p>
+  <div id="foes" role="radiogroup" aria-label="Αντίπαλος"></div><p id="foeBio"></p>
   <div class="go">
     <button id="withCam" class="main" disabled><span>Παίξε με την κάμερα</span><i></i></button>
     <button id="noCam" class="plain" disabled>Παίξε χωρίς κάμερα</button>
@@ -37,7 +38,7 @@
   <h2>Τα χέρια σου</h2>
   <dl class="forKeys">
     <div><dt>J K</dt><dd>ευθεία, αριστερό και δεξί</dd></div><div><dt>U I</dt><dd>κροσέ</dd></div><div><dt>N M</dt><dd>άπερκατ</dd></div><div><dt>Shift</dt><dd>μαζί με γροθιά: στο σώμα</dd></div>
-    <div><dt>A D</dt><dd>γέρνεις αριστερά, δεξιά</dd></div><div><dt>S</dt><dd>σκύβεις</dd></div><div><dt>W</dt><dd>γάντια ψηλά</dd></div>
+    <div><dt>A D</dt><dd>γέρνεις αριστερά, δεξιά</dd></div><div><dt>S</dt><dd>σκύβεις</dd></div><div><dt>W</dt><dd>κλείνεις τα γάντια, μόλις έρχεται η γροθιά</dd></div>
   </dl>
   <dl class="forTouch">
     <div><dt>Άγγιγμα</dt><dd>ευθεία με το χέρι εκείνης της πλευράς</dd></div><div><dt>Σύρε στο πλάι</dt><dd>κροσέ</dd></div><div><dt>Σύρε πάνω</dt><dd>άπερκατ</dd></div><div><dt>Σύρε κάτω</dt><dd>χτύπημα στο σώμα</dd></div><div><dt>Κουμπιά</dt><dd>άμυνα, όσο τα κρατάς</dd></div>
@@ -46,7 +47,12 @@
 </section>
 
 <div id="hud">
-  <div id="reel"><b id="clock"></b><span id="reelName"></span></div>
+  <div id="board">
+    <div class="life" id="mine"><span class="who">Εσύ</span><div class="film"></div><div class="air" title="Ανάσα"><i></i></div></div>
+    <div id="reel"><b id="clock"></b><span id="reelName"></span></div>
+    <div class="life" id="his"><span class="who" id="foeName"></span><div class="film"></div></div>
+  </div>
+  <p id="cue" aria-hidden="true"></p>
   <p id="called" aria-hidden="true"></p>
   <p id="sub" role="status"></p>
   <div id="defend"><button data-hold="left">Αριστερά</button><button data-hold="duck">Σκύψε</button><button data-hold="guard">Γάντια</button><button data-hold="right">Δεξιά</button></div>
@@ -54,13 +60,14 @@
 
 <section id="over" class="screen">
   <h2 id="verdict"></h2><p id="verdictText"></p><ul id="credits"></ul>
-  <button id="again" class="main"><span>Ξανά</span></button><button id="home" class="plain">Στην αρχή</button>
+  <button id="next" class="main" hidden><span></span></button><button id="again" class="main"><span>Ξανά</span></button><button id="home" class="plain">Στην αρχή</button>
 </section>
 
 <button id="gear" class="plain" aria-expanded="false" aria-controls="panel">Ρυθμίσεις</button>
 <aside id="panel" hidden>
   <label>Ευαισθησία γροθιάς <output id="senseOut">κανονική</output><input id="sense" type="range" min="0.6" max="1.6" step="0.1" value="1"></label>
   <p class="small">Δεξιά πιάνει και πιο αργές γροθιές. Αριστερά κόβει όσες δεν έριξες.</p>
+  <label class="row"><input id="hints" type="checkbox" checked> Δείξε μου ποια άμυνα θέλει κάθε γροθιά</label>
   <label class="row"><input id="meter" type="checkbox"> Δείξε μετρήσεις</label>
   <pre id="stats" hidden></pre>
   <button id="save" class="plain" hidden>Αποθήκευσε τις κινήσεις μου σε αρχείο</button>

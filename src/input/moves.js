@@ -65,6 +65,8 @@ export class Moves {
     const H = this.hands, g = this.T.guard;
     const up = (h) => h.seen < 0.3 && h.y > -g.below + 0.55 && Math.abs(h.x) < g.wide && !(h.punch && this.t - h.punch.t < 0.25);
     this.guard = Math.min(1, Math.max(0, this.guard + ((up(H.L) && up(H.R)) || (up(H.L) && H.R.punch) || (up(H.R) && H.L.punch) ? dt : -dt) / g.on));
+    // Κλειστά γάντια: και οι δύο καρποί δίπλα στο πρόσωπο
+    const face = { x: (nose.x - c.x) / sw, y: (c.y - nose.y) / sw }, gap = (s) => Math.hypot(H[s].x * (s === 'L' ? 1 : -1) - face.x, (H[s].y - face.y) * 0.9); this.gap = H.L.seen < 0.3 && H.R.seen < 0.3 ? Math.max(gap('L'), gap('R')) : 9; this.tight = this.gap < (this.tightAt ?? g.tight) && !H.L.punch && !H.R.punch ? 1 : 0;
     if (this.ready) {
       const { on, off } = this.T.slip, x = this.head.x + this.head.vx * this.T.lead;
       const slip = this.slip ? (Math.abs(this.head.x) > off && Math.sign(this.head.x) === this.slip ? this.slip : 0) : Math.abs(x) > on ? Math.sign(x) : 0;

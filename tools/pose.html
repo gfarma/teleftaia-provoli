@@ -1,12 +1,12 @@
 <!doctype html><meta charset="utf8"><style>body{margin:0;background:#222}canvas{display:block}</style><script type="module">
 // Σκηνή ελέγχου: ο πυγμάχος μόνος, σε στάση και στιγμή που ζητάει το εργαλείο.
 import * as THREE from 'three';
-import { dress } from '/src/render/stathis.js';
+import { dress } from '/src/render/dress.js'; import { FOES } from '/src/foes.js';
 import { fetchBytes, parseModel, parseTexture } from '/src/render/load.js';
 import { Library } from '/src/render/motion.js';
 const lib = new Library(await (await fetch('/moves/boxing.json')).json());
 const [a, b, sk, re] = await Promise.all([fetchBytes('models/stathis.glb').then(parseModel), fetchBytes('models/glove.glb').then(parseModel), fetchBytes('models/stathis-skin.webp').then((x) => parseTexture(x, true)), fetchBytes('models/stathis-relief.webp').then((x) => parseTexture(x, false))]);
-let glove; b.traverse((o) => { if (o.isMesh) glove = o; }); glove.material = new THREE.MeshStandardMaterial({ color: 0x8a1f1a, roughness: .45 }); const boxer = dress(a, glove, lib, sk, re);
+let glove; b.traverse((o) => { if (o.isMesh) glove = o; }); glove.material = new THREE.MeshStandardMaterial({ color: 0x8a1f1a, roughness: .45 }); glove.userData.keep = true; const boxer = dress(FOES.at(-1), a, glove, lib, sk, re);
 const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); document.body.append(r.domElement); r.shadowMap.enabled = true;
 const s = new THREE.Scene(); s.background = new THREE.Color(0x6d7378); s.add(boxer.root, new THREE.HemisphereLight(0xffffff, 0x665544, 1.6));
 const l = new THREE.DirectionalLight(0xffffff, 2.4); l.position.set(2, 4, 3); s.add(l);

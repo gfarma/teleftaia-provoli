@@ -19,7 +19,7 @@ export const MOVES = {
   },
   slip: { on: 0.42, off: 0.24 },
   duck: { on: 0.42, off: 0.25 },
-  guard: { below: 0.75, wide: 0.95, on: 0.09 },
+  guard: { below: 0.75, wide: 0.95, on: 0.09, tight: 0.48 }, // tight: πόσο κοντά στο πρόσωπο, σε πλάτη ώμων. Η πρόβα το προσαρμόζει σε σένα
   lead: 0.045,             // πόσο μπροστά προβλέπει τη θέση των χεριών, για να κρύψει την καθυστέρηση
 };
 
@@ -33,7 +33,8 @@ export const FIGHT = {
   bodyScale: 0.8, openBonus: 1.6, guardScale: 0.18, tiredScale: 0.3,
   breathCost: { jab: 6, cross: 9, hook: 10, upper: 11 },
   rivalDamage: { jab: 7, cross: 12, hook: 13, upper: 14 },
-  blockedScale: 0.15,
+  guardedScale: { jab: 0.35, cross: 0.45, hook: 0.60, upper: 0.65 }, // γάντια απλά ψηλά: το κροσέ περνά από το πλάι, το άπερκατ από κάτω
+  perfectScale: 0.06,      // γάντια κολλημένα στο πρόσωπο
   open: 0.55,              // πόσο μένει ανοιχτός μετά από δική του γροθιά
   think: [1.4, 0.75],       // κενό ανάμεσα στις επιθέσεις του: αρχή και τέλος αγώνα
   guardChance: 0.35, slipChance: 0.12,
@@ -42,12 +43,12 @@ export const FIGHT = {
 };
 
 // ---------- Κινήσεις αντιπάλου (src/render/boxer.js) ----------
-// wind: πόσο προειδοποιεί, hit: πόσο κρατά ως την επαφή, back: επιστροφή
+// wind: πόσο προειδοποιεί (να προλαβαίνει άνθρωπος να γείρει με όλο το σώμα, μαζί με την καθυστέρηση της κάμερας), hit: πόσο κρατά ως την επαφή, back: επιστροφή
 export const STRIKES = {
-  jab:   { wind: 0.34, hit: 0.13, back: 0.30 },
-  cross: { wind: 0.46, hit: 0.15, back: 0.42 },
-  hook:  { wind: 0.52, hit: 0.17, back: 0.45 },
-  upper: { wind: 0.55, hit: 0.17, back: 0.48 },
+  jab:   { wind: 0.48, hit: 0.13, back: 0.30 },
+  cross: { wind: 0.60, hit: 0.15, back: 0.42 },
+  hook:  { wind: 0.66, hit: 0.17, back: 0.45 },
+  upper: { wind: 0.70, hit: 0.17, back: 0.48 },
 };
 
 // ---------- Ποιότητα εικόνας (src/render/quality.js) ----------

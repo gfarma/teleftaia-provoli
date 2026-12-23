@@ -1,0 +1,11 @@
+// Παίζει την πρόβα της άμυνας με καταγραμμένες κινήσεις. node tools/rehearse.mjs <εικόνα.png>
+import { open } from './chrome.mjs'; import { load } from '../test/real.mjs';
+const fr = (f) => { const d = load(f); return { a: d.aspect, l: d.labels, f: d.frames.map((x) => ({ t: x.t, p: x.p && Array.from(x.p) })) }; }, D = fr('test/data/sim-laptop.json');
+const b = await open(['--force_high_performance_gpu', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream']), p = await b.newPage(); await p.setViewport({ width: 1280, height: 720 }); p.on('pageerror', (e) => console.log('ERR', e.stack?.slice(0, 500)));
+await p.goto('http://localhost:5183/'); await p.waitForSelector('#withCam:not(:disabled)', { timeout: 40000 }); await p.click('#withCam'); await p.waitForFunction("document.body.dataset.screen==='setup'");
+const log = await p.evaluate(async (D) => { const g = __game, T = g.tracker, on = T.onPose; T.onPose = () => {}; const out = [], $ = (i) => document.getElementById(i); let last = ''; const t0 = performance.now(), wait = (n) => new Promise((r) => setTimeout(r, n));
+  const see = () => { const s = $('stepTitle').textContent + ' | ' + $('heard').textContent; if (s !== last) { out.push(((performance.now() - t0) / 1000).toFixed(1) + ' ' + s); last = s; } }; const feed = (q) => { T.aspect = D.a; on.call(T, q.p && Float32Array.from(q.p), performance.now() / 1000, performance.now()); see(); };
+  const clip = (k) => { const l = D.l.find((x) => x.kind === k); return l && D.f.filter((q) => q.t > l.t + 250 && q.t < l.end - 250); }, rest = D.f.slice(3, 4)[0]; out.push('ετικέτες ' + [...new Set(D.l.map((x) => x.kind))]);
+  for (let i = 0; i < 50; i++) { feed(rest); await wait(33); } g.jump?.(5);
+  const need = { 'Κλείσε τα γάντια': 'guard', 'Γείρε': 'slip', 'Σκύψε': 'duck' }; let k = 0; while (performance.now() - t0 < 50000 && document.body.dataset.screen === 'setup') { const want = need[$('stepTitle').textContent], c = clip(want) ?? (want === 'slip' ? clip('slipL') ?? clip('slipR') : null), s = g.boxer.strike, now = s && s.phase !== 'back'; feed(now && c && out.length > 6 ? c[k++ % c.length] : rest); await wait(33); } out.push('τέλος σε ' + document.body.dataset.screen); return out; }, D);
+console.log(log.join('\n')); await p.screenshot({ path: process.argv[2] }); process.exit(0);

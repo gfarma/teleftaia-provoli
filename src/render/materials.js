@@ -38,12 +38,12 @@ if (!SKIN_LIGHT.includes('directDiffuse += skinIrradiance')) throw new Error('th
 
 // Φωτογραφικό δέρμα (tools/build_skin.py). u: κοινά για κεφάλι και σώμα: uSweat, uRed (κοκκίνισμα από χτυπήματα), uHitL, uHitR (μάγουλα), uBody.
 export function realSkin(geo, map, relief, u, params = {}) {
-  const m = new THREE.MeshPhysicalMaterial({ map, roughness: .5, specularIntensity: .62, ior: 1.42, ...params }), uv = { uScale: { value: geo ? sizeOf(geo, params.userData?.metres ?? .3) : 1 }, tRelief: { value: relief }, ...u };
+  const m = new THREE.MeshPhysicalMaterial({ map, roughness: .5, specularIntensity: .62, ior: 1.42, ...params }), uv = { uScale: { value: geo ? sizeOf(geo, params.userData?.metres ?? .3) : 1 }, tRelief: { value: relief }, uHair: { value: new THREE.Vector2(...(params.userData?.hair ?? [.20, .07])) }, ...u };
   m.userData.u = uv;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uv);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest; uniform float uScale;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position * uScale;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vRest; uniform sampler2D tRelief; uniform float uSweat, uRed, uHitL, uHitR, uBody; vec3 gSoft; ${NOISE}
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vRest; uniform sampler2D tRelief; uniform float uSweat, uRed, uHitL, uHitR, uBody; uniform vec2 uHair; vec3 gSoft; ${NOISE}
       vec3 reliefN(vec3 N, vec3 P, vec2 uv, vec3 t){ vec3 q0 = dFdx(P), q1 = dFdy(P); vec2 s0 = dFdx(uv), s1 = dFdy(uv); vec3 a = cross(q1,N), b = cross(N,q0); vec3 T = a*s0.x + b*s1.x, B = a*s0.y + b*s1.y; float d = max(dot(T,T), dot(B,B)); float k = d == 0. ? 0. : inversesqrt(d); return normalize(T*t.x*k + B*t.y*k + N*t.z); }`)
       .replace('#include <lights_physical_pars_fragment>', SKIN_LIGHT)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -54,22 +54,28 @@ export function realSkin(geo, map, relief, u, params = {}) {
         float belly = isHead ? 0. : exp(-dot(vMapUv-vec2(.385,.60), vMapUv-vec2(.385,.60))*60.);
         float red = clamp(uRed*(.35 + .5*big) * (isHead ? 1. : .55) + uHitL*cheekL + uHitR*cheekR + max(uHitL,uHitR)*nose*.6 + uBody*belly*.8, 0., 1.);
         diffuseColor.rgb *= mix(vec3(1.), vec3(1.06,.62,.56), red); diffuseColor.rgb *= .95 + .10*mid;
-        float lum = dot(diffuseColor.rgb, vec3(.3,.59,.11)), hair = isHead ? smoothstep(.20,.07,lum) : 0.;
+        float lum = dot(diffuseColor.rgb, vec3(.3,.59,.11)), hair = isHead ? (1. - smoothstep(uHair.y,uHair.x,lum)) : 0.;
         float wet = uSweat * smoothstep(.62 - uSweat*.30, .84 - uSweat*.22, mid*.55 + big*.55), bead = smoothstep(.70,.80, vn(vRest*330.)) * wet * near;
         roughnessFactor = mix(.60 - .17*r.b + .08*fine, .20, wet*.72) + hair*.22; normal = reliefN(normal, P, vMapUv, t);
         normal = bumpN(normal, P, ((fine*.00010 + pore*.00006)*(1.-wet*.7) + bead*.00035 + hair*pore*.0006) * near); }`);
   };
   m.customProgramCacheKey = () => 'realSkin'; return m;
 }
-export function eyes() {
+export function eyes([dark, light] = [[.040, .022, .011], [.135, .080, .036]]) {
+  const v = (a) => `vec3(${a.map((x) => x.toFixed(4))})`;
   return painted({ color: 0xa89f95, roughness: 0.10, clearcoat: 1, clearcoatRoughness: 0.02 }, /* glsl */`
     vec3 d = normalize(k.rgb*2.-1.); float lid = smoothstep(.62,.05,d.y + .10) * smoothstep(-.75,-.25,d.y); d.xy -= vec2(uX,uY); float r = length(d.xy) / max(.2, d.z); if (d.z < 0.) r = 9.;
     float a = atan(d.y,d.x), fib = vn(vec3(a*9., r*4., 1.))*.5 + vn(vec3(a*26., r*9., 4.))*.5, vein = smoothstep(.56,.62, vn(vec3(d.xy*vec2(9.,30.), 2.))) * smoothstep(.6,1.3,r);
-    vec3 iris = mix(vec3(.040,.022,.011), vec3(.135,.080,.036), fib) * (1. - .75*smoothstep(.36,.52,r)) * (1. + .5*smoothstep(.1,-.3,d.y));
+    vec3 iris = mix(${v(dark)}, ${v(light)}, fib) * (1. - .75*smoothstep(.36,.52,r)) * (1. + .5*smoothstep(.1,-.3,d.y));
     col = mix(col*vec3(.90,.84,.78), col*vec3(.78,.46,.38), smoothstep(.8,1.5,r)*.7 + vein*.30 + uRedEye*.18);
     col = mix(iris, col, smoothstep(.47,.56,r)); col = mix(vec3(.003), col, smoothstep(.15,.20,r)); col *= mix(.34, 1., lid);`, { uX: { value: 0 }, uY: { value: 0 }, uRedEye: { value: 0 } });
 }
-export const hairs = () => new THREE.MeshStandardMaterial({ color: 0x17130f, roughness: .8, side: THREE.DoubleSide });
+// Κοτσιδάκια: το σχήμα έρχεται έτοιμο (tools/build_foe.py), εδώ μπαίνουν οι τρίχες και η χωρίστρα.
+export const braids = (geo, color, scalp) => { const c = new THREE.Color(scalp); return painted({ color, roughness: .52, specularIntensity: .75 }, /* glsl */`
+    float hair = vn(p*vec3(1500.,1500.,420.))*.6 + vn(p*vec3(700.,2600.,700.))*.4; col *= (.55 + .9*hair) * mix(.35, 1.15, k.g); col = mix(col, vec3(${c.r.toFixed(3)},${c.g.toFixed(3)},${c.b.toFixed(3)}), k.r*.42); rough = .46 + .25*hair + .2*k.r; bump = hair*.00035;`, {}, sizeOf(geo, .21)); };
+// Μπλουζάκι από ματ βαμβάκι.
+export const cotton = (geo, color) => painted({ color, roughness: .92, specularIntensity: .25, side: THREE.DoubleSide }, 'float w = vn(p*vec3(1500.,700.,1500.)); col *= .80 + .25*w + .12*fbm(p*14.); bump = w*.00012 + fbm(p*vec3(16.,7.,16.))*.004;', {}, sizeOf(geo, .5));
+export const hairs = (color = 0x17130f) => new THREE.MeshStandardMaterial({ color, roughness: 1, envMapIntensity: .15, side: THREE.DoubleSide });
 export const mouthguard = () => new THREE.MeshPhysicalMaterial({ color: 0x57514a, roughness: .42, clearcoat: .25 });
 export function cloth(geo, base, trim) {
   const c = new THREE.Color(trim);

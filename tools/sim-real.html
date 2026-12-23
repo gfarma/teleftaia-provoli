@@ -1,9 +1,9 @@
 <!doctype html><meta charset="utf8"><script type="module">
 // Οι γροθιές αληθινών πυγμάχων, παιγμένες από ένα 3D σώμα μπροστά σε εικονική κάμερα και περασμένες από την αληθινή αναγνώριση σώματος.
-import * as THREE from 'three'; import { fetchBytes, parseModel, parseTexture } from '/src/render/load.js'; import { dress } from '/src/render/stathis.js'; import { Library } from '/src/render/motion.js';
+import * as THREE from 'three'; import { fetchBytes, parseModel, parseTexture } from '/src/render/load.js'; import { dress } from '/src/render/dress.js'; import { FOES } from '/src/foes.js'; import { Library } from '/src/render/motion.js';
 const [a, g0, sk, re] = await Promise.all([fetchBytes('models/stathis.glb').then(parseModel), fetchBytes('models/glove.glb').then(parseModel), fetchBytes('models/stathis-skin.webp').then((x) => parseTexture(x, true)), fetchBytes('models/stathis-relief.webp').then((x) => parseTexture(x, false))]);
 const lib = new Library(await (await fetch('/moves/train.json')).json()); let fist; g0.traverse((o) => { if (o.isMesh) fist = o; }); fist = new THREE.Mesh(new THREE.SphereGeometry(.052, 20, 14).scale(.85, 1, 1).translate(0, 0, -.06), new THREE.MeshStandardMaterial({ color: 0xb58468, roughness: .6 }));
-const B = dress(a, fist, lib, sk, re), base = new URL('/', location).href, buf = async (u) => (await fetch(u)).arrayBuffer(), KEEP = [0, 11, 12, 13, 14, 15, 16, 19, 20, 23, 24];
+fist.userData.keep = true; const B = dress(FOES.at(-1), a, fist, lib, sk, re), base = new URL('/', location).href, buf = async (u) => (await fetch(u)).arrayBuffer(), KEEP = [0, 11, 12, 13, 14, 15, 16, 19, 20, 23, 24];
 let seed = 1; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, between = (x, y) => x + rnd() * (y - x);
 window.run = async (cfg) => {
   seed = cfg.seed; const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(cfg.w, cfg.h, false); const s = new THREE.Scene(); s.background = new THREE.Color(cfg.wall ?? 0x8f8a80); s.add(B.root, new THREE.HemisphereLight(0xffffff, 0x8a7a66, 1.7 * cfg.light)); const l = new THREE.DirectionalLight(0xfff2e0, 2 * cfg.light); l.position.set(-2, 3, 2); s.add(l);

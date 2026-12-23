@@ -1,8 +1,8 @@
-// Πορτρέτα του Στάθη στο φως του παιχνιδιού. node tools/face.mjs <έξοδος.jpg>
+// Πορτρέτα ενός αντιπάλου στο φως του παιχνιδιού. node tools/face.mjs <έξοδος.jpg> <dani|lina|stathis>
 import { writeFileSync } from 'node:fs';
 import { open } from './chrome.mjs';
 const b = await open(['--force_high_performance_gpu']), p = await b.newPage(); await p.setViewport({ width: 900, height: 900 }); p.on('pageerror', (e) => console.log('ERR', e.stack?.slice(0, 500))); p.on('console', (m) => ['error', 'warn'].includes(m.type()) && !/404|GroupMarker/.test(m.text()) && console.log(m.text().slice(0, 900)));
-await p.goto(process.env.URL ?? 'http://localhost:5183/'); await p.waitForFunction('window.__game'); await p.evaluate(() => __game.coreReady);
+await p.goto(process.env.URL ?? 'http://localhost:5183/'); await p.waitForFunction('window.__game'); await p.evaluate(async (id) => { await __game.coreReady; await __game.pickFoe(__game.FOES.find((f) => f.id === id)); }, process.argv[3] ?? 'stathis');
 const url = await p.evaluate(() => {
   const g = __game, B = g.boxer, W = 640, cols = 4, cv = g.renderer.domElement; window.requestAnimationFrame = () => 0; g.input = 'keys'; g.startFight(); g.fight.quiet = true; for (let i = 0; i < 260; i++) g.tick(1 / 60);
   g.hands.visible(false); const c = document.createElement('canvas'); c.width = W * cols; c.height = W * 2; const x = c.getContext('2d'); let n = 0; g.hands.update = () => {}; g.hands.visible = () => {};
