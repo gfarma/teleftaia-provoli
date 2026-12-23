@@ -33,7 +33,15 @@ function resize() {
   cinema.dust.geometry.setDrawRange(0, q.dust); for (const l of [cinema.beam, cinema.key]) { const s = l === cinema.key ? q.shadow / 2 : q.shadow; if (l.shadow.mapSize.x !== s) { l.shadow.mapSize.set(s, s); l.shadow.map?.dispose(); l.shadow.map = null; } }
 }
 addEventListener('resize', resize); resize();
+let cap = QUALITY.most, heavyFor = 0, triedCpu = false;
+// Η καθυστέρηση μετρά περισσότερο από την εικόνα: αν η αναγνώριση δεν προλαβαίνει, κόβει πρώτα γραφικά.
+function relieve(dt) {
+  const ms = tracker.running ? tracker.stats.pure ?? 0 : 0; heavyFor = ms > QUALITY.trackSlow && !document.hidden ? heavyFor + dt : 0; if (heavyFor < 2) return; heavyFor = -1;
+  if (level < QUALITY.steps.length - 1) { level = Math.min(level + 2, QUALITY.steps.length - 1); resize(); } else if (cap > QUALITY.calm) cap = QUALITY.calm; else if (!triedCpu) { triedCpu = true; before = ms; tracker.use('CPU'); heavyFor = -4; } else if (before && ms > before) { before = 0; tracker.use('GPU'); }
+}
+let before = 0;
 function watchSpeed(dt) {
+  relieve(dt); if (cap === QUALITY.calm) return;
   fpsAvg += (1 / dt - fpsAvg) * .03; const lim = phone ? QUALITY.phoneSlow : QUALITY.slow;
   slowFor = 1 / fpsAvg > lim && !document.hidden ? slowFor + dt : 0;
   if (slowFor > 1.5 && level < QUALITY.steps.length - 1) { level++; slowFor = -1.5; fpsAvg = 60; resize(); }
@@ -55,10 +63,16 @@ async function loadCore() {
 let trackReady;
 async function loadTrack() {
   const [wasm, model] = await Promise.all([fetchBytes('vendor/vision_wasm_module_internal.wasm', count('track')), fetchBytes('models/pose_landmarker_lite.task', count('track'))]);
-  got.track = TOTAL.track; showLoad(); $('loadText').textContent = 'Στήνει τη μηχανή…'; await tracker.load(BASE, wasm, model);
+  got.track = TOTAL.track; showLoad(); $('loadText').textContent = 'Στήνει τη μηχανή…'; await tracker.load(BASE, wasm, model, new URLSearchParams(location.search).get('on') ?? 'GPU'); weakCard();
 }
 const coreReady = loadCore().catch((e) => { console.error(e); $('loadText').textContent = 'Κάτι δεν κατέβηκε. Έλεγξε τη σύνδεση και άνοιξε ξανά τη σελίδα.'; throw e; });
 trackReady = coreReady.then(loadTrack).then(() => { $('withCam').disabled = false; $('loadText').textContent = ''; }, (e) => { console.warn(e); if (boxer) $('loadText').textContent = 'Η αναγνώριση κινήσεων δεν ξεκίνησε σε αυτή τη συσκευή. Μπορείς να παίξεις χωρίς κάμερα.'; });
+
+// Σε φορητό με δύο κάρτες γραφικών ο Chrome παίρνει συνήθως την αδύναμη, και μόνο ο χρήστης μπορεί να το αλλάξει.
+function weakCard() {
+  const g = renderer.getContext(), x = g.getExtension('WEBGL_debug_renderer_info'), n = String(g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER)); tracker.stats.card = n.replace(/^ANGLE \(\w+, /, '').replace(/ \(0x.*| Direct3D.*/, '');
+  $('card').hidden = !(/Windows/.test(navigator.userAgent) && /Intel/.test(n) && !/Arc/.test(n));
+}
 
 // ---------- Κατάσταση ----------
 let fight = null, mode = 'menu', input = 'keys', step = null, look = { x: 0, y: 0 }, kick = { x: 0, y: 0, r: 0, z: 0 }, daze = 0, flash = 0, stop = 0, burn = 0, subFor = 0, saidAt = {}, log = [], lagLog = [], lostAt = 0;
@@ -158,7 +172,7 @@ function finish() {
 // ---------- Κάθε καρέ ----------
 let last = performance.now(), dot = 0;
 function frame(now) {
-  requestAnimationFrame(frame); const real = Math.min(.1, Math.max(.001, (now - last) / 1000)); last = now; watchSpeed(real); tick(real);
+  requestAnimationFrame(frame); if (now - last < 1000 / cap - 1.5) return; const real = Math.min(.1, Math.max(.001, (now - last) / 1000)); last = now; watchSpeed(real); tick(real);
 }
 function tick(real) {
   let dt = Math.min(real, .05); if (stop > 0) { stop -= dt; dt *= .12; }
@@ -179,7 +193,7 @@ function tick(real) {
   const k = 1 - Math.exp(-real * (input === 'cam' ? 40 : 15)); look.x += (m.head.x - look.x) * k; look.y += (m.head.y - look.y) * k; look.d = (look.d ?? 0) + (down - (look.d ?? 0)) * Math.min(1, dt * 5);
   for (const q in kick) kick[q] *= Math.exp(-dt * 7); daze = Math.max(0, daze - dt * .55); flash *= Math.exp(-dt * 14); dot += dt;
   const sway = Math.sin(dot * 1.5) * .006; cam.position.set(EYE.x - look.x * .27 + kick.x + sway, EYE.y + look.y * .30 + kick.y * .4 + Math.sin(dot * 4.6) * .004 - look.d * .75, EYE.z + kick.z + look.d * .2 + (menu ? .55 : 0));
-  const tx = (boxer?.head.x ?? 0) * .35, ty = 1.50 + (menu ? -.12 : 0) + look.d * .1; cam.rotation.set(Math.atan2(ty - cam.position.y, cam.position.z) * .75 + kick.y + (menu ? .02 : 0), Math.atan2(cam.position.x - tx, cam.position.z) * .72 + kick.x * .6 + (menu && innerWidth > innerHeight ? .30 : 0), look.x * .13 + kick.r + daze * .02 * Math.sin(dot * 2.4));
+  const tx = (boxer?.head.x ?? 0) * .35, ty = 1.50 + (menu ? -.12 : 0) + look.d * .1; cam.rotation.set(Math.atan2(ty - cam.position.y, cam.position.z) * .75 + kick.y + (menu ? (innerWidth > innerHeight ? .02 : -.30) : 0), Math.atan2(cam.position.x - tx, cam.position.z) * .72 + kick.x * .6 + (menu && innerWidth > innerHeight ? .30 : 0), look.x * .13 + kick.r + daze * .02 * Math.sin(dot * 2.4));
   cam.updateMatrixWorld();
   if (boxer) {
     boxer.update(dt); const d = cam.position.clone().sub(boxer.root.localToWorld(boxer.head.clone())); eyeMat.userData.u.uX.value = clamp(d.x / d.length() * .5, -.35, .35); eyeMat.userData.u.uY.value = clamp((d.y + .02) / d.length() * .5 - .06, -.25, .25);
@@ -198,7 +212,7 @@ $('sense').oninput = (e) => { setSense(+e.target.value); store.set('sense', e.ta
 $('meter').onchange = (e) => { for (const i of ['stats', 'save', 'saveNote']) $(i).hidden = !e.target.checked; };
 setInterval(() => {
   if ($('stats').hidden || $('panel').hidden) return; const s = tracker.stats, h = moves.hands;
-  $('stats').textContent = [`Εικόνα: ${fpsAvg.toFixed(0)} καρέ, ποιότητα ${QUALITY.steps.length - level} από ${QUALITY.steps.length}`, tracker.running ? `Κάμερα: ${s.fps.toFixed(0)} καρέ, αναγνώριση ${s.ms.toFixed(0)} ms (${s.on})` : 'Κάμερα: κλειστή', s.delay !== null ? `Από το καρέ της κάμερας ως τη θέση των χεριών: ${s.delay.toFixed(0)} ms` : '', tracker.running ? `Φως: ${((s.light ?? 0) * 100).toFixed(0)}%, ταχύτητα χεριών ${h.L.speed.toFixed(1)} / ${h.R.speed.toFixed(1)}` : '', s.error ? `Σφάλμα: ${s.error}` : ''].filter(Boolean).join('\n');
+  $('stats').textContent = [s.card ? `Κάρτα γραφικών: ${s.card}` : '', `Εικόνα: ${fpsAvg.toFixed(0)} καρέ, ποιότητα ${QUALITY.steps.length - level} από ${QUALITY.steps.length}`, tracker.running ? `Κάμερα: ${s.fps.toFixed(0)} καρέ, αναγνώριση ${(s.pure ?? 0).toFixed(0)} ms (${s.on})` : 'Κάμερα: κλειστή', s.delay !== null ? `Από το καρέ της κάμερας ως τη θέση των χεριών: ${s.delay.toFixed(0)} ms` : '', tracker.running ? `Φως: ${((s.light ?? 0) * 100).toFixed(0)}%, ταχύτητα χεριών ${h.L.speed.toFixed(1)} / ${h.R.speed.toFixed(1)}` : '', s.error ? `Σφάλμα: ${s.error}` : ''].filter(Boolean).join('\n');
 }, 250);
 $('save').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ aspect: tracker.aspect, headTop: moves.headTop, frames: log })], { type: 'application/json' })); a.download = 'kiniseis.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
 

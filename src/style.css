@@ -9,6 +9,7 @@ h1, h2 { font-family: var(--poster); font-weight: 800; line-height: .86; letter-
 h1 { font-size: clamp(76px, 15.5vmin + 3vw, 190px); }
 h2 { font-size: clamp(46px, 9vmin, 92px); }
 .small { font-size: 14px; color: #b9b5a6; max-width: 46ch; }
+summary { cursor: pointer; min-height: 32px; color: var(--beam); }
 .screen { position: fixed; inset: 0; display: none; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 16px; padding: 24px var(--edge) max(26px, env(safe-area-inset-bottom)); }
 [data-screen=menu] #menu, [data-screen=setup] #setup, [data-screen=keys] #keys, [data-screen=over] #over { display: flex; }
 #menu::before, #setup::before, #keys::before, #over::before { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(75deg, rgba(6,8,12,.90), rgba(6,8,12,.55) 42%, rgba(6,8,12,0) 72%); }
@@ -36,4 +37,5 @@ dl div { display: grid; grid-template-columns: 124px 1fr; gap: 14px; align-items
 #gear { position: fixed; top: max(10px, env(safe-area-inset-top)); right: var(--edge); font-size: 14px; text-shadow: 0 1px 6px #000; } [data-screen=fight][data-input=touch] #gear { opacity: .6; }
 #panel { position: fixed; top: calc(max(10px, env(safe-area-inset-top)) + 48px); right: var(--edge); width: min(340px, calc(100vw - 44px)); max-height: 70vh; overflow: auto; padding: 18px; background: rgba(11,13,18,.92); display: grid; gap: 12px; } #panel[hidden] { display: none; }
 #panel input[type=range] { width: 100%; height: 32px; accent-color: var(--beam); } #panel .row { display: flex; gap: 10px; align-items: center; min-height: 44px; } #panel input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--beam); } output { float: right; color: var(--beam); } #stats { font: 13px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; }
-@media (max-height: 480px) { h1 { font-size: 74px; } .screen { gap: 9px; padding-bottom: 16px; } .mirror { position: absolute; right: var(--edge); bottom: 20px; height: 60vh; } #menu .small { max-width: 60ch; } dl div { padding: 0; } dt { font-size: 21px; } dl { font-size: 15px; } }
+@media (max-height: 480px) { h1 { font-size: 62px; } h1 br { display: none; } #setup h2 { font-size: 44px; } .screen { gap: 9px; padding-bottom: 16px; } .mirror { position: absolute; right: var(--edge); bottom: 20px; height: 60vh; } #menu .small { max-width: 60ch; } dl div { padding: 0; } dt { font-size: 21px; } dl { font-size: 15px; } }
+@media (orientation: portrait) { #menu::before, #setup::before, #keys::before, #over::before { background: linear-gradient(0deg, rgba(6,8,12,.94), rgba(6,8,12,.72) 48%, rgba(6,8,12,0) 72%); } }

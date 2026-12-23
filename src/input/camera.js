@@ -4,14 +4,22 @@ const TRACK_W = 320;
 export class Tracker {
   constructor() { this.worker = null; this.stats = { ms: 0, fps: 0, delay: null, on: '', path: '' }; this.onPose = () => {}; this.aspect = 16 / 9; }
 
-  async load(base, wasm, model) {
+  async load(base, wasm, model, first) {
+    try { this.stats.on = await this.#inWorker(base, wasm, model, first); }
+    catch (e) { // κάποιοι browsers δεν το επιτρέπουν σε worker. Εδώ κατεβαίνει άλλη έκδοση της βιβλιοθήκης.
+      console.warn('worker tracking unavailable', e); this.worker?.terminate();
+      const { Pose } = await import('./pose.js'), pose = new Pose(); this.stats.on = await pose.load({ base, wasm: await (await fetch(`${base}vendor/vision_wasm_internal.wasm`)).arrayBuffer(), model, kind: 'internal', first }) + ', σελίδα';
+      this.worker = { postMessage: (m) => setTimeout(() => { if (m.t !== 'frame') return; try { const t0 = performance.now(); this.#answer({ t: 'pose', pts: pose.detect(m.img, m.ts), ts: m.ts, cap: m.cap, ms: performance.now() - t0 }); } catch (x) { this.#answer({ t: 'error', message: String(x?.message ?? x) }); } }) };
+    }
+  }
+  async #inWorker(base, wasm, model, first) {
     this.worker = new Worker(new URL('./pose-worker.js', import.meta.url), { type: 'module' });
-    this.stats.on = await new Promise((ok, no) => {
+    const on = await new Promise((ok, no) => {
       this.worker.onerror = (e) => { e.preventDefault(); no(new Error(e.message || 'worker')); };
       this.worker.onmessage = ({ data }) => (data.t === 'loaded' ? ok(data.on) : data.t === 'error' && no(new Error(data.message)));
-      this.worker.postMessage({ t: 'load', base, wasm, model }, [wasm, model]);
+      this.worker.postMessage({ t: 'load', base, wasm, model, first }, [wasm]);
     });
-    this.worker.onmessage = ({ data }) => this.#answer(data);
+    this.worker.onmessage = ({ data }) => this.#answer(data); return on;
   }
 
   // Καλείται μόνο από πάτημα του χρήστη.
@@ -30,6 +38,7 @@ export class Tracker {
     try { await this.video.play(); } catch { /* θα φανεί ως χαμένο σώμα */ }
     this.busy = false; if (this.track.readyState === 'ended') { try { document.removeEventListener('visibilitychange', this.#wake); await this.open(this.video); } catch (e) { console.warn(e); } }
   };
+  async use(on) { if (this.worker instanceof Worker) { this.worker.postMessage({ t: 'use', on }); this.stats.pure = undefined; } }
   close() { this.running = false; this.stream?.getTracks().forEach((t) => t.stop()); this.video.srcObject = null; document.removeEventListener('visibilitychange', this.#wake); }
 
   #next() {
@@ -50,6 +59,8 @@ export class Tracker {
     this.worker.postMessage({ t: 'frame', img, ts: this.sent, cap: this.captured }, [img.data.buffer]);
   }
   #answer(m) {
+    if (m.ms) this.stats.pure = (this.stats.pure ?? m.ms) + (m.ms - (this.stats.pure ?? m.ms)) * .1;
+    if (m.t === 'using') { this.stats.on = m.on; return; }
     this.busy = false; if (m.t === 'error') { console.warn('tracking', m.message); this.stats.error = m.message; return; }
     const now = performance.now(), s = this.stats; s.ms += (now - m.ts - s.ms) * .1; if (this.lastAt) s.fps += (1000 / (now - this.lastAt) - s.fps) * .05; this.lastAt = now;
     if (m.cap) s.delay = s.delay === null ? now - m.cap : s.delay + (now - m.cap - s.delay) * .1;

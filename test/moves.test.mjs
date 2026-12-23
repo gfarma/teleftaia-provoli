@@ -26,6 +26,6 @@ test('όλα τα κείμενα είναι ελληνικά και χωρίς �
   const { readFileSync } = await import('node:fs');
   for (const f of ['index.html', 'src/words.js']) {
     const s = readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'); assert.ok(!/[—–]/.test(s), f);
-    if (f.endsWith('html')) { const words = s.replace(/<head>[^]*<\/head>/, '').replace(/<[^>]+>/g, ' ').match(/[A-Za-z]{3,}/g) ?? []; assert.deepEqual(words.filter((w) => w !== 'Shift'), []); }
+    if (f.endsWith('html')) { const words = s.replace(/<head>[^]*<\/head>/, '').replace(/<[^>]+>/g, ' ').match(/[A-Za-z]{3,}/g) ?? []; assert.deepEqual(words.filter((w) => !['Shift', 'Windows'].includes(w)), []); }
   }
 });
